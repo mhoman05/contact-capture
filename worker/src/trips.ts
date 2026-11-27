@@ -17,10 +17,23 @@ export interface TripsBooking {
   hotel: TripsHotel | null;
 }
 export interface TripsCalendarItem { id: string; start: string; end: string; title: string; allDay: boolean; calendar: string }
+export interface TripsCalendar {
+  at: string;
+  items: TripsCalendarItem[];
+  snap?: string;
+  /** True when the newest snapshot was incomplete and an older complete one is served. */
+  stale?: boolean;
+  windows?: unknown;
+  tz?: string;
+  /** Set when no complete snapshot could be read. The client keeps its cached copy when this is present. */
+  error?: string;
+}
 export interface TripsFeed {
   bookings: TripsBooking[];
-  calendar: { at: string; items: TripsCalendarItem[] };
+  calendar: TripsCalendar;
 }
+export const CAL_MAX = 500;
+const PAGES = 12;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const STAMP = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
@@ -84,23 +97,62 @@ export function parseCalendarItem(page: NotionPage): TripsCalendarItem | null {
 
 const eq = (property: string, name: string) => ({ property, select: { equals: name } });
 
-export async function tripsFeed(notion: NotionClient, db: string): Promise<TripsFeed> {
-  const [pending, active] = await Promise.all([
-    notion.query(db, { and: [eq('Kind', 'booking'), eq('Status', 'Pending')] }, 100),
-    notion.query(db, { and: [eq('Kind', 'calendar'), eq('Status', 'Active')] }, 100),
-  ]);
-  const bookings = pending.map(parseBooking).filter((b): b is TripsBooking => !!b);
-  const items: TripsCalendarItem[] = [];
-  let at = '';
-  for (const page of active) {
-    const it = parseCalendarItem(page);
-    if (!it) continue;
-    items.push(it);
-    const copied: string = page.properties['Copied']?.date?.start ?? '';
-    if (copied > at) at = copied;
+async function all(notion: NotionClient, db: string, filter: unknown): Promise<NotionPage[]> {
+  const out: NotionPage[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < PAGES; i++) {
+    const r = await notion.queryPage(db, { filter, page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) });
+    out.push(...r.results);
+    if (!r.has_more || !r.next_cursor) return out;
+    cursor = r.next_cursor;
   }
-  items.sort((a, b) => a.start.localeCompare(b.start));
-  return { bookings, calendar: { at, items: items.slice(0, 300) } };
+  throw new Error('Too many rows to read completely.');
+}
+
+interface Commit { snap: string; count: number; at: string; windows: unknown; tz: string }
+function parseCommit(page: NotionPage): Commit | null {
+  const p = readJson(page);
+  if (!p || typeof p !== 'object') return null;
+  const snap = s(p.snap, 60);
+  const count = p.count;
+  const at = stamp(p.at);
+  if (!snap || !/^[A-Za-z0-9_.:-]+$/.test(snap) || !Number.isInteger(count) || count < 0 || count > CAL_MAX || !at) return null;
+  return { snap, count, at, windows: Array.isArray(p.windows) ? p.windows.slice(0, 50) : [], tz: s(p.tz, 40) };
+}
+
+/** A calendar snapshot is visible only through its commit marker, and only when every counted row can be read back. */
+async function readCalendar(notion: NotionClient, db: string): Promise<TripsCalendar> {
+  try {
+    const marked = await all(notion, db, { and: [eq('Kind', 'calendar-commit'), { property: 'Status', select: { equals: 'Active' } }] });
+    const commits = marked
+      .map(parseCommit)
+      .filter((c): c is Commit => !!c)
+      .sort((x, y) => y.at.localeCompare(x.at));
+    if (marked.length === 0) return { at: '', items: [] };
+    for (let i = 0; i < Math.min(commits.length, 3); i++) {
+      const c = commits[i];
+      const rows = await all(notion, db, { and: [eq('Kind', 'calendar'), { property: 'Key', rich_text: { starts_with: c.snap + '|' } }] });
+      if (rows.length > CAL_MAX) continue;
+      const seen = new Map<string, TripsCalendarItem>();
+      for (const page of rows) {
+        const key = plain(page.properties['Key']);
+        const it = key.startsWith(c.snap + '|') ? parseCalendarItem(page) : null;
+        if (it) seen.set(key, it);
+      }
+      if (seen.size !== c.count || rows.length !== c.count) continue;
+      const items = [...seen.values()].sort((a, b) => a.start.localeCompare(b.start));
+      return { at: c.at, items, snap: c.snap, stale: i > 0, windows: c.windows, tz: c.tz };
+    }
+    return { at: '', items: [], error: 'No complete calendar snapshot could be read.' };
+  } catch {
+    return { at: '', items: [], error: 'The calendar could not be read.' };
+  }
+}
+
+export async function tripsFeed(notion: NotionClient, db: string): Promise<TripsFeed> {
+  const pending = await all(notion, db, { and: [eq('Kind', 'booking'), eq('Status', 'Pending')] });
+  const bookings = pending.map(parseBooking).filter((b): b is TripsBooking => !!b);
+  return { bookings, calendar: await readCalendar(notion, db) };
 }
 
 export function parseAck(raw: unknown): string[] | string {
