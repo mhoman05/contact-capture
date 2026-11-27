@@ -98,6 +98,14 @@ describe('trips feed', () => {
     expect(notion.rows.length).toBe(2 + 1 + 3 + 1 + 1);
     expect((await feed(call)).calendar.snap).toBe('S2');
   });
+  it('an invalid newest commit makes the older complete snapshot stale instead of disappearing', async () => {
+    const { call, snapRows, commit, feed } = setup();
+    snapRows('S1', 2); commit('S1', 2, '2026-11-27T06:00:00Z');
+    commit('S2', 501, '2026-11-28T06:00:00Z');
+    const b = await feed(call);
+    expect(b.calendar.snap).toBe('S1');
+    expect(b.calendar.stale).toBe(true);
+  });
   it('more than 500 events errors instead of truncating', async () => {
     const { call, snapRows, commit, feed } = setup();
     snapRows('S1', 501); commit('S1', 501, '2026-11-28T06:00:00Z');
