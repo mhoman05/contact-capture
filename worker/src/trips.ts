@@ -141,7 +141,7 @@ async function readCalendar(notion: NotionClient, db: string): Promise<TripsCale
       }
       if (seen.size !== c.count || rows.length !== c.count) continue;
       const items = [...seen.values()].sort((a, b) => a.start.localeCompare(b.start));
-      return { at: c.at, items, snap: c.snap, stale: i > 0, windows: c.windows, tz: c.tz };
+      return { at: c.at, items, snap: c.snap, stale: i > 0 || marked.length !== commits.length, windows: c.windows, tz: c.tz };
     }
     return { at: '', items: [], error: 'No complete calendar snapshot could be read.' };
   } catch {
