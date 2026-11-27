@@ -9,6 +9,8 @@ export const BACKUP_APPS = [
   "crm",
   "gym",
   "library",
+  "continental",
+  "trips",
 ] as const;
 export type BackupApp = (typeof BACKUP_APPS)[number];
 export const APP_NAMES: Record<BackupApp, string> = {
@@ -17,6 +19,8 @@ export const APP_NAMES: Record<BackupApp, string> = {
   crm: "Pocket CRM",
   gym: "Gym",
   library: "Library",
+  continental: "Continental",
+  trips: "Trips",
 };
 const MAX_DATA = 400_000; // characters, i.e. about 1.5 MB of text before compression; also keeps one Notion request under its size limit
 const PRESERVED_LIBRARY_BACKUP = "415e528fadf881a7abb0cf24a21aa42e";
