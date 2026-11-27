@@ -20,7 +20,10 @@ function setup() {
     notion.seed(DB, { Name: title('Hotel X'), Kind: sel('booking'), Status: sel(status), Key: rich(key), Payload: rich(JSON.stringify(payload)) });
   const cal = (payload: unknown, copied = '2026-11-28T06:00:00Z', status = 'Active') =>
     notion.seed(DB, { Name: title('cal'), Kind: sel('calendar'), Status: sel(status), Key: rich('cal'), Payload: rich(JSON.stringify(payload)), Copied: { date: { start: copied } } });
-  return { notion, call, booking, cal };
+  const snapRows = (snap: string, n: number) => { for (let i = 0; i < n; i++) notion.seed(DB, { Name: title('ev'), Kind: sel('calendar'), Status: sel('Pending'), Key: rich(`${snap}|e${i}@2027-03-05`), Payload: rich(JSON.stringify({ id: `e${i}`, start: '2027-03-05T10:00:00+01:00', title: `Event ${i}` })) }); };
+  const commit = (snap: string, count: number, at: string) => notion.seed(DB, { Name: title('commit'), Kind: sel('calendar-commit'), Status: sel('Active'), Key: rich(snap), Payload: rich(JSON.stringify({ snap, count, at, windows: [{ start: '2027-03-04', end: '2027-03-07' }], tz: 'Europe/Madrid' })) });
+  const feed = async (call: any) => (await (await call('/trips/feed', { headers: authed })).json()) as any;
+  return { notion, call, booking, cal, snapRows, commit, feed };
 }
 const hotel = { type: 'hotel', op: 'add', provider: 'Booking.com', trip: { destination: 'Vienna', start: '2027-03-04', end: '2027-03-07' }, hotel: { name: 'Hotel X', conf: '123', checkin: '4-7 Mar', addr: 'Street 1, Wien', inDate: '2027-03-04', outDate: '2027-03-07' } };
 
@@ -33,19 +36,84 @@ describe('trips feed', () => {
     expect(pre.status).toBe(204);
     expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('https://tripsmh.github.io');
   });
-  it('returns pending bookings and the active calendar copy only', async () => {
-    const { call, booking, cal } = setup();
+  it('returns pending bookings, and the calendar only through a complete commit marker', async () => {
+    const { call, booking, cal, snapRows, commit, feed } = setup();
     booking(hotel);
     booking({ ...hotel }, 'old', 'Applied');
-    cal({ id: 'e1', start: '2027-03-05T19:30:00+01:00', title: 'Opera' });
-    cal({ id: 'e0', start: '2027-03-05T09:00:00+01:00', title: 'Old copy' }, '2026-11-20T06:00:00Z', 'Archived');
-    const r = await call('/trips/feed', { headers: authed });
-    expect(r.status).toBe(200);
-    const b: any = await r.json();
+    cal({ id: 'legacy', start: '2027-03-05T19:30:00+01:00', title: 'Legacy row without marker' });
+    snapRows('S1', 3);
+    commit('S1', 3, '2026-11-28T06:00:00Z');
+    const b = await feed(call);
     expect(b.bookings).toHaveLength(1);
-    expect(b.bookings[0].hotel.name).toBe('Hotel X');
-    expect(b.calendar.items.map((i: any) => i.title)).toEqual(['Opera']);
+    expect(b.calendar.items).toHaveLength(3);
     expect(b.calendar.at).toBe('2026-11-28T06:00:00Z');
+    expect(b.calendar.snap).toBe('S1');
+    expect(b.calendar.tz).toBe('Europe/Madrid');
+    expect(b.calendar.error).toBeUndefined();
+  });
+  it('five rows without a marker are invisible', async () => {
+    const { call, snapRows, feed } = setup();
+    snapRows('S1', 5);
+    const b = await feed(call);
+    expect(b.calendar.items).toEqual([]);
+    expect(b.calendar.at).toBe('');
+    expect(b.calendar.error).toBeUndefined();
+  });
+  it('a marker that says 5 with 4 rows falls back to the older complete snapshot and flags it stale', async () => {
+    const { call, snapRows, commit, feed } = setup();
+    snapRows('S1', 2); commit('S1', 2, '2026-11-27T06:00:00Z');
+    snapRows('S2', 4); commit('S2', 5, '2026-11-28T06:00:00Z');
+    const b = await feed(call);
+    expect(b.calendar.snap).toBe('S1');
+    expect(b.calendar.stale).toBe(true);
+    expect(b.calendar.items).toHaveLength(2);
+  });
+  it('returns an explicit error, with no items, when no snapshot verifies', async () => {
+    const { call, snapRows, commit, feed } = setup();
+    snapRows('S2', 4); commit('S2', 5, '2026-11-28T06:00:00Z');
+    const b = await feed(call);
+    expect(b.calendar.error).toBeTruthy();
+    expect(b.calendar.items).toEqual([]);
+    expect(b.calendar.at).toBe('');
+  });
+  it('150 complete rows come back whole, past the 100 row page size', async () => {
+    const { call, snapRows, commit, feed } = setup();
+    snapRows('S1', 150); commit('S1', 150, '2026-11-28T06:00:00Z');
+    expect((await feed(call)).calendar.items).toHaveLength(150);
+  });
+  it('a new commit hides the old set', async () => {
+    const { call, snapRows, commit, feed } = setup();
+    snapRows('S1', 2); commit('S1', 2, '2026-11-27T06:00:00Z');
+    snapRows('S2', 3); commit('S2', 3, '2026-11-28T06:00:00Z');
+    const b = await feed(call);
+    expect(b.calendar.snap).toBe('S2');
+    expect(b.calendar.stale).toBe(false);
+    expect(b.calendar.items).toHaveLength(3);
+  });
+  it('an interruption after the marker, before cleanup, keeps the new complete set', async () => {
+    const { call, snapRows, commit, feed, notion } = setup();
+    snapRows('S1', 2); commit('S1', 2, '2026-11-27T06:00:00Z');
+    snapRows('S2', 3); commit('S2', 3, '2026-11-28T06:00:00Z');
+    snapRows('S0', 1); // an older leftover that was never cleaned up
+    expect(notion.rows.length).toBe(2 + 1 + 3 + 1 + 1);
+    expect((await feed(call)).calendar.snap).toBe('S2');
+  });
+  it('more than 500 events errors instead of truncating', async () => {
+    const { call, snapRows, commit, feed } = setup();
+    snapRows('S1', 501); commit('S1', 501, '2026-11-28T06:00:00Z');
+    const b = await feed(call);
+    expect(b.calendar.error).toBeTruthy();
+    expect(b.calendar.items).toEqual([]);
+  });
+  it('a Notion failure while reading the calendar is an explicit calendar error, and bookings still arrive', async () => {
+    const { call, booking, commit, notion } = setup();
+    booking(hotel);
+    commit('S1', 1, '2026-11-28T06:00:00Z');
+    const orig = notion.fetch;
+    notion.fetch = (async (i: any, n: any) => { const b = n?.body ? String(n.body) : ''; if (b.includes('calendar')) return new Response('boom', { status: 500 }); return orig(i, n); }) as typeof fetch;
+    const b: any = await (await call('/trips/feed', { headers: authed })).json();
+    expect(b.bookings).toHaveLength(1);
+    expect(b.calendar.error).toBeTruthy();
   });
   it('passes on only the fixed fields: no PIN, no web addresses in an address, no bad dates', async () => {
     const { booking } = setup();
