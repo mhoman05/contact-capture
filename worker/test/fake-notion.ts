@@ -33,7 +33,7 @@ export class FakeNotion {
     }
     if (filter.status) return (prop?.status?.name ?? 'Not started') !== filter.status.does_not_equal;
     if (filter.relation) return (prop?.relation ?? []).some((r: any) => r.id === filter.relation.contains);
-    if(filter.rich_text){const text=(prop?.rich_text??[]).map((x:any)=>x.plain_text??x.text.content).join('');return filter.rich_text.equals!==undefined?text===filter.rich_text.equals:filter.rich_text.is_not_empty?!!text:!text;}
+    if(filter.rich_text){const text=(prop?.rich_text??[]).map((x:any)=>x.plain_text??x.text.content).join('');if(filter.rich_text.starts_with!==undefined)return text.startsWith(filter.rich_text.starts_with);return filter.rich_text.equals!==undefined?text===filter.rich_text.equals:filter.rich_text.is_not_empty?!!text:!text;}
     if (filter.select) return (prop?.select?.name ?? '') === filter.select.equals;
     if (filter.email) return (prop?.email ?? null) === filter.email.equals;
     if (filter.url) return (prop?.url ?? '').includes(filter.url.contains);
