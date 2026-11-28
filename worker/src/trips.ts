@@ -28,9 +28,19 @@ export interface TripsCalendar {
   /** Set when no complete snapshot could be read. The client keeps its cached copy when this is present. */
   error?: string;
 }
+export type PlanType = 'restaurant' | 'hotel' | 'activity';
+export type PlanStatus = 'idea' | 'trying' | 'booked' | 'failed' | 'needsok' | 'cancelled';
+export interface TripsRef { name: string; start: string; end: string; destination: string }
+/** One planned or suggested item of a trip: a restaurant meal, a hotel idea or an activity. A later rev replaces an earlier one. */
+export interface TripsPlanItem { id: string; rev: string; type: PlanType; title: string; trip: TripsRef; day: string; meal: string; time: string; status: PlanStatus; note: string; url: string }
+/** One section of a trip guide. A guide is complete when sections 1..of of its newest rev are all present. */
+export interface TripsGuideSection { id: string; rev: string; n: number; of: number; title: string; trip: TripsRef; heading: string; body: string; at: string }
 export interface TripsFeed {
   bookings: TripsBooking[];
   calendar: TripsCalendar;
+  items?: TripsPlanItem[];
+  guides?: TripsGuideSection[];
+  planError?: string;
 }
 export const CAL_MAX = 500;
 const PAGES = 12;
@@ -84,6 +94,43 @@ export function parseBooking(page: NotionPage): TripsBooking | null {
     flight,
     hotel,
   };
+}
+
+const PLAN_TYPES = ['restaurant', 'hotel', 'activity'];
+const PLAN_STATUS = ['idea', 'trying', 'booked', 'failed', 'needsok', 'cancelled'];
+const ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+/** Only web addresses are kept as links. */
+const link = (v: unknown): string => {
+  const t = s(v, 300);
+  return /^https:\/\/[^\s]+$/i.test(t) ? t : '';
+};
+const tripRef = (v: any): TripsRef => {
+  const t = v && typeof v === 'object' ? v : {};
+  return { name: s(t.name, 80), start: day(t.start), end: day(t.end), destination: s(t.destination, 60) };
+};
+
+export function parsePlanItem(page: NotionPage): TripsPlanItem | null {
+  const p = readJson(page);
+  if (!p || typeof p !== 'object') return null;
+  const id = typeof p.id === 'string' && ID.test(p.id) ? p.id : '';
+  const rev = typeof p.rev === 'string' || typeof p.rev === 'number' ? String(p.rev).slice(0, 20) : '';
+  if (!id || !/^\d+$/.test(rev) || !PLAN_TYPES.includes(p.type) || !PLAN_STATUS.includes(p.status)) return null;
+  const title = s(p.title, 120);
+  if (!title) return null;
+  return { id, rev, type: p.type, title, trip: tripRef(p.trip), day: day(p.day), meal: s(p.meal, 20), time: s(p.time, 20), status: p.status, note: s(p.note, 400), url: link(p.url) };
+}
+
+export function parseGuideSection(page: NotionPage): TripsGuideSection | null {
+  const p = readJson(page);
+  if (!p || typeof p !== 'object') return null;
+  const id = typeof p.id === 'string' && ID.test(p.id) ? p.id : '';
+  const rev = typeof p.rev === 'string' || typeof p.rev === 'number' ? String(p.rev).slice(0, 20) : '';
+  const n = p.n, of = p.of;
+  if (!id || !/^\d+$/.test(rev) || !Number.isInteger(n) || !Number.isInteger(of) || n < 1 || of < 1 || of > 40 || n > of) return null;
+  const body = typeof p.body === 'string' ? p.body.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice(0, 1900) : '';
+  const heading = s(p.heading, 100);
+  if (!heading && !body) return null;
+  return { id, rev, n, of, title: s(p.title, 100), trip: tripRef(p.trip), heading, body, at: stamp(p.at) };
 }
 
 export function parseCalendarItem(page: NotionPage): TripsCalendarItem | null {
@@ -149,10 +196,23 @@ async function readCalendar(notion: NotionClient, db: string): Promise<TripsCale
   }
 }
 
+/** Plan items and guide sections stay Active until Instinct supersedes them. They are read, never acknowledged or changed here. */
+async function readPlan(notion: NotionClient, db: string): Promise<{ items: TripsPlanItem[]; guides: TripsGuideSection[]; planError?: string }> {
+  try {
+    const rowsI = await all(notion, db, { and: [eq('Kind', 'trip-item'), eq('Status', 'Active')] });
+    const rowsG = await all(notion, db, { and: [eq('Kind', 'trip-guide'), eq('Status', 'Active')] });
+    const items = rowsI.map(parsePlanItem).filter((x): x is TripsPlanItem => !!x).slice(0, 300);
+    const guides = rowsG.map(parseGuideSection).filter((x): x is TripsGuideSection => !!x).slice(0, 400);
+    return { items, guides };
+  } catch {
+    return { items: [], guides: [], planError: 'The trip plan could not be read.' };
+  }
+}
+
 export async function tripsFeed(notion: NotionClient, db: string): Promise<TripsFeed> {
   const pending = await all(notion, db, { and: [eq('Kind', 'booking'), eq('Status', 'Pending')] });
   const bookings = pending.map(parseBooking).filter((b): b is TripsBooking => !!b);
-  return { bookings, calendar: await readCalendar(notion, db) };
+  return { bookings, calendar: await readCalendar(notion, db), ...(await readPlan(notion, db)) };
 }
 
 export function parseAck(raw: unknown): string[] | string {
