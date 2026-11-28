@@ -163,4 +163,26 @@ describe('trips ack', () => {
     expect((await bad(JSON.stringify({ ids: ['../x'] }))).status).toBe(400);
     expect((await call('/trips/ack', { headers: authed })).status).toBe(405);
   });
+
+  it('serves plan items and guide sections that are Active, and drops malformed or unsafe ones', async () => {
+    const { notion, call, feed } = setup();
+    const row = (kind: string, payload: unknown, key: string, status = 'Active') => notion.seed(DB, { Name: title('r'), Kind: sel(kind), Status: sel(status), Key: rich(key), Payload: rich(JSON.stringify(payload)) });
+    const trip = { name: 'Benasque', start: '2027-02-12', end: '2027-02-19', destination: 'Benasque' };
+    row('trip-item', { id: 'r1', rev: '2', type: 'restaurant', title: 'El Fogaril', trip, day: '2027-02-14', meal: 'dinner', time: '20:30', status: 'trying', note: 'Waiting for the restaurant', url: 'https://www.hotelciria.com/' }, 'r1@2');
+    row('trip-item', { id: 'r2', rev: '1', type: 'restaurant', title: 'Bad link', trip, status: 'idea', url: 'javascript:alert(1)' }, 'r2@1');
+    row('trip-item', { id: 'r3', rev: 'x', type: 'restaurant', title: 'Bad rev', trip, status: 'idea' }, 'r3@x');
+    row('trip-item', { id: 'r4', rev: '1', type: 'flight', title: 'Wrong type', trip, status: 'idea' }, 'r4@1');
+    row('trip-item', { id: 'r5', rev: '1', type: 'activity', title: 'Old', trip, status: 'idea' }, 'r5@1', 'Superseded');
+    row('trip-guide', { id: 'g1', rev: '1', n: 2, of: 2, title: 'Benasque guide', trip, heading: 'Day 2', body: 'Dinner at El Fogaril.', at: '2026-11-28T10:00:00Z' }, 'g1@1|2');
+    row('trip-guide', { id: 'g1', rev: '1', n: 1, of: 2, title: 'Benasque guide', trip, heading: 'Overview', body: 'Drive from Madrid.', at: '2026-11-28T10:00:00Z' }, 'g1@1|1');
+    row('trip-guide', { id: 'g2', rev: '1', n: 3, of: 2, trip, heading: 'x', body: 'n above of' }, 'g2@1|3');
+    const b = await feed(call);
+    expect(b.items.map((x: any) => x.id).sort()).toEqual(['r1', 'r2']);
+    expect(b.items.find((x: any) => x.id === 'r1')).toMatchObject({ status: 'trying', url: 'https://www.hotelciria.com/', trip: { name: 'Benasque' }, day: '2027-02-14' });
+    expect(b.items.find((x: any) => x.id === 'r2').url).toBe('');
+    expect(b.guides).toHaveLength(2);
+    expect(b.guides.map((g: any) => g.n).sort()).toEqual([1, 2]);
+    expect(b.planError).toBeUndefined();
+    expect(b.bookings).toEqual([]);
+  });
 });
