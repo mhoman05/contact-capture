@@ -19,6 +19,7 @@ export interface CompanyItem {
   priority: string; // Target Priority
   why: string; // Why They Matter
   notes: string;
+  latest: string; // "What's the latest": dated lines, newest first (read-only in the app)
   people_ids: string[]; // current people
   former_ids: string[];
   created: string;
@@ -46,6 +47,7 @@ export function toCompany(page: NotionPage): CompanyItem {
     priority: p['Target Priority']?.select?.name ?? '',
     why: plain(p['Why They Matter']).trim(),
     notes: plain(p.Notes).trim(),
+    latest: truncate(plain(p["What's the latest"]).trim(), 3000),
     people_ids: (p.People?.relation ?? []).map((r: any) => r.id),
     former_ids: (p['Former People']?.relation ?? []).map((r: any) => r.id),
     created: page.created_time ?? '',

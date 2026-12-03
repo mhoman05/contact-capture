@@ -1,4 +1,4 @@
-// "Next meetings" on the Add screen, and the briefing for one meeting: who you are meeting (their history summary, last contact,
+// "Next meetings" on the Add screen, and the briefing for one meeting: who you are meeting (what's the latest, last contact,
 // last interaction, open tasks) and a place for notes afterwards. Meetings come from the Notion Meetings database; the people are
 // the ones linked as Attendees, read from the phone's own copy of People.
 (() => {
@@ -91,8 +91,8 @@
     const name = el('h2', '', p.name); name.style.cssText = 'font-size:17px;margin:0;text-decoration:underline;cursor:pointer';
     name.onclick = () => { $('meetSheet').classList.add('hidden'); if (window.CCRecent) CCRecent.openPerson(p.id); };
     card.append(name, el('div', 'muted', [p.role, p.company].filter(Boolean).join(' · ')));
-    const sum = el('div', '', p.summary || 'No history summary yet.'); sum.style.cssText = 'white-space:pre-wrap;margin:8px 0' + (p.summary ? '' : ';color:var(--mute)');
-    card.append(sum);
+    const latest = el('div', '', p.latest || 'Nothing under "What\'s the latest" yet.'); latest.style.cssText = 'white-space:pre-wrap;margin:8px 0' + (p.latest ? '' : ';color:var(--mute)');
+    card.append(latest);
     const open = tasksOf(p.id);
     const lc = p.last_contact ? new Date(p.last_contact + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'none logged';
     card.append(el('div', 'muted', 'Last contact: ' + lc + ' · ' + (open.length ? open.length + ' open task' + (open.length === 1 ? '' : 's') : 'no open tasks')));

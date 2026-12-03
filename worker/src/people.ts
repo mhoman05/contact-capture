@@ -26,7 +26,7 @@ export interface PersonItem {
   last_contact: string; // YYYY-MM-DD of the latest meeting, interaction or event with them (not in the future), or ''
   event_dates: string[]; // the date of each entry of `events` ('' when unknown), same order
   // The rest of the Notion fields, for the "All Notion details" section (read-only in the app)
-  summary: string; // "History summary" (or the Notion AI "Relationship summary"), '' when neither exists
+  latest: string; // "What's the latest": dated lines, newest first, '' when empty
   target_status: string;
   target_priority: string;
   why: string;
@@ -111,8 +111,8 @@ export function toPerson(page: NotionPage, companies: Map<string, string>, event
     edited: page.last_edited_time ?? page.created_time ?? '',
     last_contact: lastContact(page, eventDates),
     event_dates: (p.Events?.relation ?? []).filter((r: any) => events.get(r.id)).map((r: any) => eventDates.get(r.id) ?? ''),
-    // "History summary" is written by Claude from the logged history; the Notion AI "Relationship summary" is the fallback
-    summary: truncate((plain(p['History summary']) || plain(p['Relationship summary']) || computed(p['Relationship summary'])).trim(), 3000),
+    // newest lines are on top in Notion, so cutting a very long text drops the oldest
+    latest: truncate(plain(p["What's the latest"]).trim(), 3000),
     target_status: p['Target Status']?.select?.name ?? '',
     target_priority: p['Target Priority']?.select?.name ?? '',
     why: truncate(plain(p['Why They Matter']).trim(), 600),

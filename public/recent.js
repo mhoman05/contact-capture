@@ -20,7 +20,7 @@
   const kvGet = async () => { try { const d = await idb(); return await new Promise((res) => { const q = d.transaction('kv').objectStore('kv').get('state'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch { return null; } };
   const kvSet = async (v) => { try { const d = await idb(); await new Promise((res) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, 'state'); t.oncomplete = res; t.onerror = res; }); } catch { /* storage unavailable: the list is then re-read each time */ } };
 
-  const FORMAT = 3; // bump when the people records gain a field: the phone's old copy is then read in full once
+  const FORMAT = 4; // bump when the people records gain a field: the phone's old copy is then read in full once
   let state = { items: {}, syncedAt: '', fullAt: '', v: FORMAT };
   let stale = true, syncing = false, loadedAt = 0, current = null, editing = false, pairs = null;
   const ui = { filter: 'all', sort: store.get('cc.p.sort', 'az'), tier: '', event: '', city: '' };
@@ -267,8 +267,8 @@
     if (!info.childNodes.length) info.append(el('div', 'muted', 'No contact details yet. Tap Edit to add some.'));
     $('p-notes').textContent = p.notes || 'No notes yet.';
     $('p-notion').href = p.url;
-    $('pv-summarycard').classList.toggle('hidden', !p.summary);
-    $('pv-summary').textContent = p.summary || '';
+    $('pv-latestcard').classList.toggle('hidden', !p.latest);
+    $('pv-latest').textContent = p.latest || '';
     renderMore(p);
     renderPersonTasks(p);
     loadHistory(p);

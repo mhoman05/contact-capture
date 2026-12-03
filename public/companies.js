@@ -19,7 +19,8 @@
   const kvGet = async () => { try { const d = await idb(); return await new Promise((res) => { const q = d.transaction('kv').objectStore('kv').get('state'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch { return null; } };
   const kvSet = async (v) => { try { const d = await idb(); await new Promise((res) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, 'state'); t.oncomplete = res; t.onerror = res; }); } catch { /* storage unavailable */ } };
 
-  let state = { items: {}, syncedAt: '', fullAt: '' };
+  const FORMAT = 2; // bump when the company records gain a field: the phone's old copy is then read in full once
+  let state = { items: {}, syncedAt: '', fullAt: '', v: FORMAT };
   let stale = true, syncing = false, loadedAt = 0, current = null, creating = false, editing = false;
   const ui = { rel: 'all', sort: store.get('cc.c.sort', 'az'), limit: 100, mode: store.get('cc.p.mode', 'people') };
   const all = () => Object.values(state.items);
@@ -42,7 +43,7 @@
     if (syncing) return;
     syncing = true;
     const started = new Date().toISOString();
-    const doFull = full || !state.syncedAt || Date.now() - Date.parse(state.fullAt || 0) > 864e5;
+    const doFull = full || !state.syncedAt || state.v !== FORMAT || Date.now() - Date.parse(state.fullAt || 0) > 864e5;
     const items = doFull ? {} : { ...state.items };
     const since = doFull ? '' : new Date(Date.parse(state.syncedAt) - 120000).toISOString();
     let cursor = '';
@@ -54,7 +55,7 @@
         cursor = data.next_cursor || '';
         if (doFull) { setStatus('Loading companies… ' + Object.keys(items).length); if (!state.syncedAt) { state = { ...state, items: { ...items } }; render(); } }
       } while (cursor);
-      state = { items, syncedAt: started, fullAt: doFull ? started : state.fullAt };
+      state = { items, syncedAt: started, fullAt: doFull ? started : state.fullAt, v: FORMAT };
       await persist(); stale = false; loadedAt = Date.now(); setStatus('');
     } catch (e) { setStatus(all().length ? 'Could not reach Notion (' + e.message + '). Showing the copy on this phone.' : e.message, !all().length); }
     syncing = false; render();
@@ -131,6 +132,8 @@
     if (c.why) info.append(line('Why it matters', c.why));
     if (c.notes) info.append(line('Notes', c.notes));
     if (!info.childNodes.length) info.append(el('div', 'muted', 'No details yet. Tap Edit to add some.'));
+    $('cv-latestcard').classList.toggle('hidden', !c.latest);
+    $('cv-latest').textContent = c.latest || '';
     // people who work there
     const pbox = $('cv-people'); pbox.replaceChildren();
     for (const id of c.people_ids) {

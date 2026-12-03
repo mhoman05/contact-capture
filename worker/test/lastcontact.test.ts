@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { toCompany } from '../src/companies';
 import { lastContact, toPerson } from '../src/people';
 import type { NotionPage } from '../src/notion';
 
@@ -45,23 +46,24 @@ describe('the other Notion fields of a person', () => {
       'Follow-up Status': { formula: { type: 'string', string: 'Overdue' } }, 'Next Contact Due': { formula: { type: 'date', date: { start: '2026-11-01' } } },
       'Cadence (days)': { formula: { type: 'number', number: 30 } }, 'Open Task Count': { formula: { type: 'number', number: 2 } }, '# Meetings': { formula: { type: 'number', number: 0 } },
       'Needs Enrichment': { formula: { type: 'boolean', boolean: true } }, Review: { formula: { type: 'string', string: 'Target' } },
-      'Relationship summary': { rich_text: [{ plain_text: 'Sales director at Acme. Last spoke 22 Oct.' }] },
+      "What's the latest": { rich_text: [{ plain_text: '22 Oct: Call about pricing.\n1 Sep: Met at dinner.' }] },
       Events: { relation: [{ id: 'e1' }, { id: 'nope' }, { id: 'e2' }] },
     }), companies, evs, dates);
     expect(p).toMatchObject({
       target_status: 'Meeting booked', target_priority: 'High', why: 'Runs sales', birthday: '1980-05-17', last_enriched: '2026-09-10',
       previous_companies: ['Globex'], can_introduce_companies: ['Acme'], potential_intro_ids: ['x1'], introduced_by_ids: ['x2'], introduced_ids: ['x3', 'x4'], can_introduce_ids: [],
       follow_up_status: 'Overdue', next_contact_due: '2026-11-01', cadence: '30', open_tasks: '2', meetings_count: '0', needs_enrichment: 'Yes', review: 'Target',
-      summary: 'Sales director at Acme. Last spoke 22 Oct.', events: ['MERGE Madrid', 'Dinner'], event_dates: ['2026-10-26', '2026-09-01'],
+      latest: '22 Oct: Call about pricing.\n1 Sep: Met at dinner.', events: ['MERGE Madrid', 'Dinner'], event_dates: ['2026-10-26', '2026-09-01'],
     });
   });
-  it('prefers the History summary over the Notion AI Relationship summary', () => {
+  it('shows only "What\'s the latest", never an older summary field', () => {
     const rt = (t: string) => ({ rich_text: [{ plain_text: t }] });
-    expect(toPerson(page({ Name: { title: [] }, 'History summary': rt('From the history'), 'Relationship summary': rt('From Notion AI') }), companies, evs, dates).summary).toBe('From the history');
-    expect(toPerson(page({ Name: { title: [] }, 'History summary': rt(''), 'Relationship summary': rt('From Notion AI') }), companies, evs, dates).summary).toBe('From Notion AI');
+    expect(toPerson(page({ Name: { title: [] }, 'History summary': rt('From the history'), 'Relationship summary': rt('From Notion AI') }), companies, evs, dates).latest).toBe('');
+    const company = toCompany(page({ Name: { title: [] }, "What's the latest": rt('2 Dec: Followed up.') }));
+    expect(company.latest).toBe('2 Dec: Followed up.');
   });
   it('is empty, not broken, when properties are missing or in an unexpected shape', () => {
-    const p = toPerson(page({ Name: { title: [] }, 'Relationship summary': { type: 'unsupported', unsupported: {} }, 'Next Contact Due': { formula: { type: 'unknown' } } }), companies, evs, dates);
-    expect(p).toMatchObject({ summary: '', target_status: '', birthday: '', previous_companies: [], follow_up_status: '', next_contact_due: '', events: [], event_dates: [] });
+    const p = toPerson(page({ Name: { title: [] }, "What's the latest": { type: 'unsupported', unsupported: {} }, 'Next Contact Due': { formula: { type: 'unknown' } } }), companies, evs, dates);
+    expect(p).toMatchObject({ latest: '', target_status: '', birthday: '', previous_companies: [], follow_up_status: '', next_contact_due: '', events: [], event_dates: [] });
   });
 });
