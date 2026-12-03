@@ -91,7 +91,7 @@ select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--li
 .tag.due{background:var(--warn-bg);color:var(--warn);font-weight:600}
 .sheet{position:fixed;inset:0;background:var(--bg);z-index:15;overflow:auto;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .sheet .inner{max-width:560px;margin:0 auto;padding:16px;display:grid;gap:14px}
-#recStatus.bad,#p-msg.bad{color:var(--bad)}
+#recStatus.bad,#p-msg.bad,#e-msg.bad{color:var(--bad)}
 .chipsrow button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .scanner{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;color:#fff}
 .scanner video{flex:1;min-height:0;width:100%;object-fit:cover}
@@ -454,6 +454,37 @@ a{color:var(--accent)}
     </section>
     <button class="primary" id="l-save" type="button">Log it in Notion</button>
     <p class="muted" id="l-msg" role="status" style="margin:0"></p>
+  </div>
+</div>
+
+<div class="sheet hidden" id="entrySheet" role="dialog" aria-label="Fix an entry" style="z-index:18">
+  <div class="inner">
+    <div class="row" style="align-items:center"><button id="e-close" type="button" style="flex:none">← Back</button><a id="e-notion" target="_blank" rel="noopener" style="flex:none;margin-left:auto">Open in Notion</a></div>
+    <p class="muted" id="e-msg" role="status" style="margin:0"></p>
+    <div id="e-form" class="hidden" style="display:contents">
+      <section class="card">
+        <label>Who was there?</label>
+        <div class="whochips" id="e-people"></div>
+        <button type="button" class="chip" id="e-add" style="margin-top:8px;min-height:36px">＋ Add someone</button>
+        <p class="muted" id="e-more" style="margin:4px 0 0"></p>
+        <label for="e-type">What was it?</label><select id="e-type"></select>
+        <label for="e-date">Date</label><input type="date" id="e-date">
+        <div id="e-dirwrap"><label for="e-dir">Direction</label>
+          <select id="e-dir"><option value="">—</option><option>Outbound</option><option>Inbound</option></select></div>
+        <label for="e-name">Title</label><input type="text" id="e-name" autocomplete="off" maxlength="150" placeholder="Empty: made from the type and the names">
+        <label for="e-summary">What was discussed</label>
+        <div class="dictate">
+          <textarea id="e-summary"></textarea>
+          <div class="micside" id="e-micside"><button type="button" class="mic" id="e-mic">🎤</button><select id="e-miclang" aria-label="Dictation language"><option value="en-GB">EN</option><option value="es-ES">ES</option><option value="de-DE">DE</option></select></div>
+        </div>
+        <p class="muted" id="e-micmsg" role="status" style="margin:4px 0 0"></p>
+        <p class="muted hidden" id="e-count" style="margin:4px 0 0"></p>
+        <p class="muted hidden" id="e-tail" style="margin:4px 0 0">The link to the email is kept.</p>
+        <label class="check" id="e-fuwrap"><input type="checkbox" id="e-fu"><span>Needs follow-up (flags it in Notion)</span></label>
+      </section>
+      <button class="primary" id="e-save" type="button">Save changes</button>
+      <button id="e-delete" type="button" style="color:var(--bad)">🗑 Delete this entry</button>
+    </div>
   </div>
 </div>
 
@@ -996,6 +1027,7 @@ a{color:var(--accent)}
 <script src="pick.js"></script>
 <script src="recent.js"></script>
 <script src="after.js"></script>
+<script src="entry.js"></script>
 <script src="companies.js"></script>
 <script src="meetings.js"></script>
 <script src="vcard.js"></script>

@@ -2,7 +2,8 @@ import type { NotionPage } from './notion';
 import Anthropic from '@anthropic-ai/sdk';
 import { runCapture } from './capture';
 import { DEFAULT_MODEL, ExtractionError, extractContacts } from './extract';
-import { logInteraction, parseLog } from './interactions';
+import { joinNames, logInteraction, parseLog } from './interactions';
+import { deleteEntry, EntryError, isEntryId, parseEdit, readEntry, updateEntry } from './entries';
 import { checkNotion } from './status';
 import { companyHistory, createCompany, listCompanies, parseCompanyFields, parseCompanyUpdate, updateCompany } from './companies';
 import { createTask, deleteTask, listTasks, parseTaskCreate, parseTaskUpdate, updateTask } from './tasks';
@@ -16,7 +17,7 @@ import { eventFollowups, parseFollowups } from './followups';
 import { readMe, updateMeValue } from './me';
 import { ackBookings, parseAck, tripsFeed } from './trips';
 import { libraryStatus, libraryUpload, isApp, listBackups, loadBackup, parseSave, saveBackup } from './backup';
-import { deletePerson, findDuplicates, listPeople, mergePeople, parsePatch, personHistory, updatePersonFields } from './people';
+import { deletePerson, findDuplicates, lastContacts, listPeople, mergePeople, parsePatch, personHistory, updatePersonFields } from './people';
 import { NotionClient, NotionError, pageTitle, plain } from './notion';
 import { cleanEmail, cleanLinkedInLink, cleanPhone, cleanTelegram, cleanWebsite, nonEmpty } from './normalize';
 import type { CaptureImage, CaptureRequest, Env, ManualContact } from './types';
@@ -314,11 +315,49 @@ async function handleLog(req: Request, env: Env): Promise<Response> {
       }
       names.push(pageTitle(page, 'Name'));
     }
-    const logged = await logInteraction({ notion, interactionsDb: env.NOTION_INTERACTIONS_DB, meetingsDb: env.NOTION_MEETINGS_DB }, f, names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(' and '));
+    const logged = await logInteraction({ notion, interactionsDb: env.NOTION_INTERACTIONS_DB, meetingsDb: env.NOTION_MEETINGS_DB }, f, joinNames(names));
     return json({ logged }, 200);
   } catch (err) {
     if (err instanceof NotionError) return json({ error: err.message }, err.status);
     if (err instanceof Error && /not configured/.test(err.message)) return json({ error: err.message }, 503);
+    console.error(err);
+    return json({ error: 'Unexpected error.' }, 500);
+  }
+}
+
+/** Fix or delete a logged entry, from a person's history. */
+async function handleEntry(req: Request, env: Env, url: URL): Promise<Response> {
+  const notion = new NotionClient(env.NOTION_TOKEN);
+  const deps = { notion, peopleDb: env.NOTION_PEOPLE_DB, interactionsDb: env.NOTION_INTERACTIONS_DB, meetingsDb: env.NOTION_MEETINGS_DB };
+  // The app shows "last contact" for each person; the change itself has worked even if this cannot be read.
+  const contacts = (ids: string[]): Promise<Record<string, string>> => lastContacts({ notion, peopleDb: env.NOTION_PEOPLE_DB, companiesDb: env.NOTION_COMPANIES_DB, eventsDb: env.NOTION_EVENTS_DB }, ids).catch((): Record<string, string> => ({}));
+  try {
+    if (url.pathname === '/interactions/entry') {
+      const id = url.searchParams.get('id') ?? '';
+      if (!isEntryId(id)) return json({ error: 'Send the id of the entry.' }, 400);
+      return json({ entry: await readEntry(deps, id) }, 200);
+    }
+    const raw = await req.text();
+    if (raw.length > 20_000) return json({ error: 'Request too large.' }, 413);
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return json({ error: 'Body is not valid JSON.' }, 400);
+    }
+    if (url.pathname === '/interactions/delete') {
+      const id = (body as { id?: unknown } | null)?.id;
+      if (!isEntryId(id)) return json({ error: 'Send the id of the entry.' }, 400);
+      const removed = await deleteEntry(deps, id);
+      return json({ removed: { id: removed.id, title: removed.title }, last_contact: await contacts(removed.affected) }, 200);
+    }
+    const edit = parseEdit(body);
+    if (typeof edit === 'string') return json({ error: edit }, 400);
+    const { entry, affected } = await updateEntry(deps, edit);
+    return json({ entry, last_contact: await contacts(affected) }, 200);
+  } catch (err) {
+    if (err instanceof EntryError) return json({ error: err.message }, err.status);
+    if (err instanceof NotionError) return json({ error: err.message }, err.status);
     console.error(err);
     return json({ error: 'Unexpected error.' }, 500);
   }
@@ -570,7 +609,7 @@ export default {
     // A contact card shared from "My QR": open to save the contact. Public, see vcard.ts.
     if (url.pathname === '/v') return req.method === 'GET' ? vcardResponse(url.searchParams.get('c'), url.searchParams.get('f') === '1') : json({ error: 'Use GET.' }, 405);
     // Everything else is a static file of the app.
-    const API: Record<string, string> = { '/capture': 'POST', '/me': 'GET', '/me/update': 'POST', '/events': 'GET', '/events/create': 'POST', '/events/followups': 'POST', '/people/update': 'POST', '/people/delete': 'POST', '/people/duplicates': 'GET', '/people/merge': 'POST', '/people/list': 'GET', '/people/history': 'GET', '/status': 'GET', '/tasks/list': 'GET', '/tasks/create': 'POST', '/tasks/update': 'POST', '/tasks/delete': 'POST', '/companies/list': 'GET', '/companies/history': 'GET', '/companies/create': 'POST', '/companies/update': 'POST', '/interactions/create': 'POST', '/contacts/google': 'POST', '/scan/lookup': 'POST', '/export/interactions': 'GET', '/export/meetings': 'GET', '/meetings/upcoming': 'GET', '/meetings/notes': 'POST' };
+    const API: Record<string, string> = { '/capture': 'POST', '/me': 'GET', '/me/update': 'POST', '/events': 'GET', '/events/create': 'POST', '/events/followups': 'POST', '/people/update': 'POST', '/people/delete': 'POST', '/people/duplicates': 'GET', '/people/merge': 'POST', '/people/list': 'GET', '/people/history': 'GET', '/status': 'GET', '/tasks/list': 'GET', '/tasks/create': 'POST', '/tasks/update': 'POST', '/tasks/delete': 'POST', '/companies/list': 'GET', '/companies/history': 'GET', '/companies/create': 'POST', '/companies/update': 'POST', '/interactions/create': 'POST', '/interactions/entry': 'GET', '/interactions/update': 'POST', '/interactions/delete': 'POST', '/contacts/google': 'POST', '/scan/lookup': 'POST', '/export/interactions': 'GET', '/export/meetings': 'GET', '/meetings/upcoming': 'GET', '/meetings/notes': 'POST' };
     const method = API[url.pathname];
     if (!method) {
       return env.ASSETS ? env.ASSETS.fetch(req) : json({ error: 'Not found.' }, 404);
@@ -587,6 +626,7 @@ export default {
     if (url.pathname === '/me' || url.pathname === '/me/update') return handleMe(req, env, url.pathname);
     if (url.pathname === '/status') return json(await checkNotion(new NotionClient(env.NOTION_TOKEN), env), 200);
     if (url.pathname === '/interactions/create') return handleLog(req, env);
+    if (url.pathname.startsWith('/interactions/')) return handleEntry(req, env, url);
     if (url.pathname === '/contacts/google') return handleGoogleContact(req, env);
     if (url.pathname === '/scan/lookup') return handleLookup(req);
     if (url.pathname.startsWith('/export/')) return handleExport(env, url);

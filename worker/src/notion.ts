@@ -89,6 +89,12 @@ export class NotionClient {
     return this.request<NotionPage>('PATCH', `/pages/${pageId}`, { archived: true });
   }
 
+  /** Is anything written in the page itself (notes, a transcript …)? */
+  async hasContent(pageId: string): Promise<boolean> {
+    const res = await this.request<{ results: unknown[] }>('GET', `/blocks/${pageId}/children?page_size=1`);
+    return res.results.length > 0;
+  }
+
   /** Who the token belongs to: the name of the connection (integration) and its workspace. */
   getMe(): Promise<{ name?: string; bot?: { workspace_name?: string } }> {
     return this.request('GET', '/users/me');

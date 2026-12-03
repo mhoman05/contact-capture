@@ -452,6 +452,7 @@
         const open = (label, href) => { const a = el('a', 'btn chip', label); a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.style.cssText = 'display:inline-block;text-decoration:none;margin:0 6px 4px 0;padding:6px 12px'; links.append(a); };
         if (h.url) open(h.kind === 'meeting' ? '📝 Open meeting notes' : '↗ Open in Notion', h.url);
         if (mail) open('✉ Open email', mail[0]);
+        if (h.id && !h.pending && window.CCEntry) { const b = el('button', 'chip', '✎ Edit'); b.type = 'button'; b.style.cssText = 'margin:0 6px 4px 0;padding:6px 12px'; b.onclick = () => CCEntry.open(h.id); links.append(b); }
         if (links.childNodes.length) t.append(links);
         row.append(t); box.append(row);
       }
@@ -645,7 +646,30 @@
     renderOutbox(); CCOutbox.flush();
   }
 
+  /**
+   * A logged entry was changed (saved: as it is now) or deleted (saved: null). Notion's search can lag a few seconds
+   * behind a change, so the histories already on the phone are corrected here rather than read again at once.
+   */
+  function entryChanged(id, saved, lastContact, message) {
+    const bare = (x) => x.replace(/-/g, '').toLowerCase();
+    const about = new Set(saved ? saved.person_ids.map(bare) : []);
+    for (const [pid, list] of history) {
+      const old = list.find((h) => h.id === id);
+      const rest = list.filter((h) => h.id !== id);
+      if (saved && about.has(bare(pid))) {
+        const item = { id, kind: saved.kind, title: saved.title, type: saved.type || 'Interaction', date: saved.date, summary: saved.summary, url: saved.url };
+        history.set(pid, [item, ...rest].sort((a, b) => b.date.localeCompare(a.date)));
+      } else if (old) history.set(pid, rest);
+    }
+    for (const [pid, day] of Object.entries(lastContact || {})) if (state.items[pid]) state.items[pid].last_contact = day;
+    stale = true; persist(); render();
+    if (window.CCCompanies) CCCompanies.forgetHistory();
+    if (window.CCAfter) CCAfter.forget();
+    if (current && !$('personSheet').classList.contains('hidden') && state.items[current.id]) { openSheet(state.items[current.id]); $('p-vmsg').textContent = message; }
+  }
+
   window.CCRecent = {
+    entryChanged,
     people: () => all(),
     get: (id) => state.items[id] || null,
     quickUpdate,

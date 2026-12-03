@@ -194,6 +194,8 @@
       check();
     },
     refreshView() { if (isOpen()) render(); },
+    /** A logged entry was changed or deleted: what was noted here may no longer be true, so ask Notion again. */
+    forget() { justLogged.length = 0; if (isOpen()) check(); },
     /** Something was logged. `sent` is the entry if Notion has it; null if it waits for signal (those are read from the outbox). */
     logged(sent, text) {
       if (sent) justLogged.push(sent);

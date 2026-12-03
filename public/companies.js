@@ -213,6 +213,7 @@
   window.CCCompanies = {
     show() { applyMode(); },
     invalidate() { stale = true; },
+    forgetHistory() { history.clear(); },
     byName: (name) => { const f = fold(name).split(',')[0].trim(); return all().find((c) => fold(c.name) === f) || null; },
     openByName(name) { const c = this.byName(name); if (c) { if (window.CCTab) CCTab('recent'); ui.mode = 'companies'; store.set('cc.p.mode', 'companies'); applyMode(); openSheet(c); return true; } return false; },
     openById(id) { const c = state.items[id]; if (c) { if (window.CCTab) CCTab('recent'); ui.mode = 'companies'; store.set('cc.p.mode', 'companies'); applyMode(); openSheet(c); return true; } return false; },

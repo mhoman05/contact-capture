@@ -178,12 +178,12 @@ export async function companyHistory(d: CompanyDeps, id: string): Promise<Histor
   const date = (m: NotionPage) => (m.properties.Date?.date?.start ?? '').slice(0, 10);
   if (d.meetingsDb) {
     for (const m of await safe(d.notion.query(d.meetingsDb, filterFor('Companies (direct)', 'Attendees'), 40))) {
-      out.push({ kind: 'meeting', title: pageTitle(m, 'Name'), type: m.properties.Type?.select?.name ?? 'Meeting', date: date(m), summary: plain(m.properties['Topics Discussed']).trim(), url: m.url });
+      out.push({ id: m.id, kind: 'meeting', title: pageTitle(m, 'Name'), type: m.properties.Type?.select?.name ?? 'Meeting', date: date(m), summary: plain(m.properties['Topics Discussed']).trim(), url: m.url });
     }
   }
   if (d.interactionsDb) {
     for (const m of await safe(d.notion.query(d.interactionsDb, filterFor('Companies (direct)', 'People'), 40))) {
-      out.push({ kind: 'interaction', title: pageTitle(m, 'Title'), type: m.properties.Type?.select?.name ?? 'Interaction', date: date(m), summary: plain(m.properties.Summary).trim(), url: m.url });
+      out.push({ id: m.id, kind: 'interaction', title: pageTitle(m, 'Title'), type: m.properties.Type?.select?.name ?? 'Interaction', date: date(m), summary: plain(m.properties.Summary).trim(), url: m.url });
     }
   }
   return out.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 25);

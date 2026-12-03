@@ -431,7 +431,19 @@ export async function listPeople(d: PeopleDeps, opts: { cursor?: string; since?:
   return { people: res.results.map((r) => toPerson(r, companies, events, eventDates)), next_cursor: res.has_more ? res.next_cursor : null };
 }
 
+/** When you were last in touch with these people, read again after an entry about them was changed or deleted. */
+export async function lastContacts(d: PeopleDeps, ids: string[]): Promise<Record<string, string>> {
+  const { eventDates } = await lookups(d);
+  const out: Record<string, string> = {};
+  for (const id of ids.slice(0, 10)) {
+    const page = await d.notion.getPage(id);
+    if (belongsTo(page, d.peopleDb)) out[id] = lastContact(page, eventDates);
+  }
+  return out;
+}
+
 export interface HistoryItem {
+  id: string;
   kind: 'meeting' | 'interaction';
   title: string;
   type: string;
@@ -447,12 +459,12 @@ export async function personHistory(d: PeopleDeps, personId: string): Promise<Hi
   const safe = async (pages: Promise<NotionPage[]>): Promise<NotionPage[]> => pages.catch(() => []);
   if (d.meetingsDb) {
     for (const m of await safe(d.notion.query(d.meetingsDb, { property: 'Attendees', relation: { contains: personId } }, 30))) {
-      out.push({ kind: 'meeting', title: pageTitle(m, 'Name'), type: m.properties.Type?.select?.name ?? 'Meeting', date: (m.properties.Date?.date?.start ?? '').slice(0, 10), summary: plain(m.properties['Topics Discussed']).trim(), url: m.url });
+      out.push({ id: m.id, kind: 'meeting', title: pageTitle(m, 'Name'), type: m.properties.Type?.select?.name ?? 'Meeting', date: (m.properties.Date?.date?.start ?? '').slice(0, 10), summary: plain(m.properties['Topics Discussed']).trim(), url: m.url });
     }
   }
   if (d.interactionsDb) {
     for (const m of await safe(d.notion.query(d.interactionsDb, { property: 'People', relation: { contains: personId } }, 30))) {
-      out.push({ kind: 'interaction', title: pageTitle(m, 'Title'), type: m.properties.Type?.select?.name ?? 'Interaction', date: (m.properties.Date?.date?.start ?? '').slice(0, 10), summary: plain(m.properties.Summary).trim(), url: m.url });
+      out.push({ id: m.id, kind: 'interaction', title: pageTitle(m, 'Title'), type: m.properties.Type?.select?.name ?? 'Interaction', date: (m.properties.Date?.date?.start ?? '').slice(0, 10), summary: plain(m.properties.Summary).trim(), url: m.url });
     }
   }
   return out.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20);

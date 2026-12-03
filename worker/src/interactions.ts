@@ -33,6 +33,12 @@ export interface Logged {
 
 const ID = /^[0-9a-z-]{6,40}$/i;
 
+/** "Ann Adams", "Ann Adams and Bob Brown" or "Ann Adams and 3 others". */
+export const joinNames = (names: string[]) => (names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(' and '));
+
+/** The title an entry gets when you give none. */
+export const autoTitle = (type: string, names: string) => `${type} with ${names}`;
+
 export function parseLog(raw: unknown, today: string): LogInput | string {
   if (!raw || typeof raw !== 'object') return 'Body must be a JSON object.';
   const o = raw as Record<string, unknown>;
@@ -63,7 +69,7 @@ const people = (p: NotionPage, prop: string): string[] => (p.properties[prop]?.r
  */
 export async function logInteraction(d: LogDeps, f: LogInput, names: string): Promise<Logged> {
   const meeting = f.type === 'Meeting';
-  const title = f.title || (meeting ? `Meeting with ${names}` : f.type === 'Event' ? `Event with ${names}` : `${f.type} with ${names}`);
+  const title = f.title || autoTitle(f.type, names);
   const db = meeting ? d.meetingsDb : d.interactionsDb;
   if (!db) throw new Error(meeting ? 'The Meetings database is not configured.' : 'The Interactions database is not configured.');
   const titleProp = meeting ? 'Name' : 'Title';
