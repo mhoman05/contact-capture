@@ -4,6 +4,8 @@
 // 2. Network-first cache for the app itself, so updates show up straight away and the page still opens offline.
 const CACHE = 'cc-v1';
 const SHARED = 'cc-shared';
+// Lists the app keeps its own copy of: an old answer from here would pass for fresh and overwrite newer ones.
+const LISTS = ['/people/list', '/companies/list', '/tasks/list'];
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) =>
@@ -34,6 +36,15 @@ async function receiveShare(request) {
   return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
 }
 
+/** Without signal: the saved answer to this very request. */
+async function offline(r) {
+  const same = await caches.match(r);
+  if (same) return same;
+  // A page may open with other parameters (a share, a shortcut). Anything else would get someone else's answer.
+  if (r.mode !== 'navigate') return Response.error();
+  return (await caches.match(r, { ignoreSearch: true })) || caches.match('./');
+}
+
 self.addEventListener('fetch', (e) => {
   const r = e.request;
   const url = new URL(r.url);
@@ -42,7 +53,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (r.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname === '/me' || url.pathname === '/health' || url.pathname.startsWith('/export/') || url.pathname.startsWith('/backup/') || url.pathname.startsWith('/interactions/')) return; // API answers (your personal details, the backup data) are never cached here
+  if (url.pathname === '/me' || url.pathname === '/health' || url.pathname.startsWith('/export/') || url.pathname.startsWith('/backup/') || url.pathname.startsWith('/interactions/') || LISTS.includes(url.pathname)) return; // API answers (your personal details, the backup data) are never cached here
   e.respondWith(
     fetch(r)
       .then((res) => {
@@ -52,6 +63,6 @@ self.addEventListener('fetch', (e) => {
         }
         return res;
       })
-      .catch(() => caches.match(r, { ignoreSearch: true }).then((m) => m || caches.match('./'))),
+      .catch(() => offline(r)),
   );
 });

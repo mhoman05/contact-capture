@@ -1,6 +1,7 @@
 // Fix or delete a logged entry from the app: a row of Interactions, or of Meetings (the calendar log).
 // Only what you changed is written, so the rest of the Notion page stays as it is.
 import { autoTitle, DIRECTIONS, INTERACTION_TYPES, joinNames } from './interactions';
+import { truncate } from './normalize';
 import { P, pageTitle, plain, type NotionClient, type NotionPage } from './notion';
 import { addDays } from './people';
 
@@ -95,6 +96,17 @@ const titleProp = (kind: EntryKind) => (kind === 'meeting' ? 'Name' : 'Title');
 const textProp = (kind: EntryKind) => (kind === 'meeting' ? 'Topics Discussed' : 'Summary');
 const related = (page: NotionPage, kind: EntryKind): string[] => (page.properties[peopleProp(kind)]?.relation ?? []).map((r: any) => r.id);
 
+/**
+ * The note the daily email check puts at the end of an email it logged. It logs the thread again unless some entry
+ * still carries that note, and it does not look in Notion's trash.
+ */
+export function mailThread(summary: string): { id: string; note: string } | null {
+  const m = summary.match(/Auto-logged from Gmail: thread ([0-9a-zA-Z_-]+).*$/s);
+  return m ? { id: m[1]!, note: m[0].trim() } : null;
+}
+const threadOf = (page: NotionPage, kind: EntryKind) => (kind === 'interaction' ? mailThread(plain(page.properties.Summary)) : null);
+const IGNORED = 'Deleted in Pocket CRM. Kept, without people, so the daily email check does not log this thread again.';
+
 /** The page, refused unless it is a row of Interactions or Meetings: the app can never touch anything else with this. */
 async function locate(d: EntryDeps, id: string): Promise<{ page: NotionPage; kind: EntryKind }> {
   const page = await d.notion.getPage(id);
@@ -146,6 +158,8 @@ export async function updateEntry(d: EntryDeps, edit: EntryEdit): Promise<{ entr
   if (page.archived) throw new EntryError('This entry has already been deleted in Notion.', 404);
   const old = toEntry(page, kind);
   if (kind === 'meeting' && edit.type !== undefined) throw new EntryError('A meeting from the calendar log keeps its type.');
+  // the daily email check would put an earlier date back
+  if (edit.date !== undefined && threadOf(page, kind)) throw new EntryError('A logged email keeps the date of the latest message in its thread.');
 
   const names = new Map<string, string>();
   const nameOf = async (id: string): Promise<string> => {
@@ -200,9 +214,27 @@ export async function updateEntry(d: EntryDeps, edit: EntryEdit): Promise<{ entr
   return { entry: toEntry(updated, kind), affected };
 }
 
+/** A row with nobody on it that still names the thread: it shows in no history and counts as no contact. */
+async function ignoreThread(d: EntryDeps, page: NotionPage, mail: { id: string; note: string }): Promise<void> {
+  const named = await d.notion.query(d.interactionsDb, { property: 'Summary', rich_text: { contains: `thread ${mail.id}` } }, 20);
+  if (named.some((p) => bare(p.id) !== bare(page.id) && !related(p, 'interaction').length)) return;
+  const day = (page.properties.Date?.date?.start ?? '').slice(0, 10);
+  await d.notion.createPage(d.interactionsDb, {
+    Title: P.title(truncate(`Ignored email: ${pageTitle(page, 'Title')}`, 150)),
+    Type: P.select('Email'),
+    ...(day ? { Date: P.date(day) } : {}),
+    Summary: P.rich(truncate(`${IGNORED} ${mail.note}`, 1900)),
+    'Needs follow-up': P.checkbox(false),
+  });
+}
+
 /** Move an entry to Notion's trash (restorable there for 30 days). Deleting it twice is not an error. */
 export async function deleteEntry(d: EntryDeps, id: string): Promise<{ id: string; title: string; affected: string[] }> {
   const { page, kind } = await locate(d, id);
+  const affected = related(page, kind);
+  const mail = threadOf(page, kind);
+  // first, so that a failure here leaves the entry where it is; an ignored row itself (nobody on it) can simply go
+  if (mail && affected.length) await ignoreThread(d, page, mail);
   if (!page.archived) await d.notion.archivePage(page.id);
-  return { id: page.id, title: pageTitle(page, titleProp(kind)), affected: related(page, kind) };
+  return { id: page.id, title: pageTitle(page, titleProp(kind)), affected };
 }

@@ -112,4 +112,35 @@ describe('fixing and deleting a logged entry', () => {
     expect((await call(`/interactions/entry?id=${e.id}`)).status).toBe(404);
     expect((await read(await call(`/people/history?id=${ann.id}`))).history).toEqual([]);
   });
+
+  const note = 'Auto-logged from Gmail: thread 19abc0000000000a https://mail.google.com/mail/#all/thread-f:1';
+  const email = (ids: string[]) => entry('Plans for May', ids, { Type: { select: { name: 'Email' } }, Summary: rich(`About May. ${note}`) });
+  const ignored = () => notion.rows.filter((r) => r.db === 'interactions-db' && !r.archived && !r.properties.People);
+
+  it('leaves a row with nobody on it when a logged email is deleted, so it is not logged again', async () => {
+    const ann = person('Ann Adams');
+    const e = email([ann.id]);
+    expect((await call('/interactions/delete', { id: e.id })).status).toBe(200);
+    expect((await call('/interactions/delete', { id: e.id })).status).toBe(200); // twice leaves one
+    expect(e.archived).toBe(true);
+    expect(ignored()).toHaveLength(1);
+    const row = ignored()[0]!;
+    expect(row.properties.Title.title[0].plain_text).toBe('Ignored email: Plans for May');
+    expect(row.properties.Date.date.start).toBe('2026-11-02');
+    // what the daily email check looks for
+    expect(row.properties.Summary.rich_text[0].plain_text).toContain(note);
+    expect(row.properties.Summary.rich_text[0].plain_text).not.toContain('About May');
+    expect((await read(await call(`/people/history?id=${ann.id}`))).history).toEqual([]);
+    // deleting that row itself lets the thread be logged again
+    expect((await call('/interactions/delete', { id: row.id })).status).toBe(200);
+    expect(ignored()).toHaveLength(0);
+  });
+
+  it('keeps the date of a logged email, and lets the rest be changed', async () => {
+    const ann = person('Ann Adams');
+    const e = email([ann.id]);
+    expect((await call('/interactions/update', { id: e.id, date: '2026-11-01' })).status).toBe(400);
+    expect((await call('/interactions/update', { id: e.id, summary: `About June.\n${note}` })).status).toBe(200);
+    expect(e.properties.Date.date.start).toBe('2026-11-02');
+  });
 });

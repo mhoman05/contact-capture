@@ -69,6 +69,7 @@
     $('e-date').value = entry.date; $('e-dir').value = entry.direction; $('e-name').value = entry.title; $('e-summary').value = body(); $('e-fu').checked = entry.needs_followup;
     $('e-fuwrap').classList.toggle('hidden', meeting);
     $('e-tail').classList.toggle('hidden', !tail());
+    $('e-date').disabled = !!tail(); // a logged email: the daily email check keeps its date
     $('e-notion').href = entry.url;
     showPeople(); typeChanged(); count();
   }
@@ -117,7 +118,8 @@
     mic.stop();
     const n = entry.person_ids.length, mine = session, id = entry.id;
     const question = 'Delete “' + entry.title + '”?' + (n > 1 ? ' It is removed for all ' + n + ' people.' : '') + (entry.has_notes ? ' Its Notion page has notes written on it; they go too.' : '')
-      + ' It goes to Notion’s trash, restorable there for 30 days. Anything already written in “What’s the latest” stays.';
+      + ' It goes to Notion’s trash, restorable there for 30 days. Anything already written in “What’s the latest” stays.'
+      + (tail() ? ' This email thread will not be logged again, new replies included: a small “Ignored email” row without people stays in Interactions for that.' : '');
     if (!confirm(question)) return;
     working(true); say('Deleting…');
     try {
