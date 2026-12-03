@@ -127,7 +127,7 @@
     $('af-event').value = name;
     const e = list.find((x) => x.name === name);
     const box = $('af-list'); box.replaceChildren();
-    if (!e) { $('af-sub').textContent = 'No events with people yet.'; $('af-count').textContent = ''; $('af-bar').style.width = '0'; return; }
+    if (!e) { $('af-one').classList.add('hidden'); $('af-sub').textContent = 'No events with people yet.'; $('af-count').textContent = ''; $('af-bar').style.width = '0'; return; }
     const rows = e.people.map((p) => ({ p, s: stateOf(p, e) }));
     const count = (f) => rows.filter((r) => shows[f](r.s.state)).length;
     const done = count('done'), skip = count('skipped'), counted = rows.length - skip;
@@ -138,6 +138,9 @@
     const ago = days < 0 ? '' : days === 0 ? 'today' : days === 1 ? 'yesterday' : days < 14 ? days + ' days ago' : Math.round(days / 7) + ' weeks ago';
     $('af-sub').textContent = [when, ago, rows.length + (rows.length === 1 ? ' person' : ' people')].filter(Boolean).join(' · ');
     $('af-bar').style.width = (known && counted ? Math.round((done / counted) * 100) : 0) + '%';
+    const waiting = toMessage(e).filter((r) => reachable(r.p)).length;
+    $('af-one').textContent = '💬 Message them one by one (' + waiting + ')';
+    $('af-one').classList.toggle('hidden', !waiting);
     $('af-count').textContent = known ? done + ' of ' + counted + ' followed up' + (skip ? ' · ' + skip + ' skipped' : '') : busy ? 'Checking Notion…' : 'Not checked yet';
     const labels = { todo: 'To follow up', done: 'Done', skipped: 'Skipped', all: 'All' };
     document.querySelectorAll('#af-chips button').forEach((b) => { const f = b.dataset.f; b.textContent = labels[f] + ' ' + count(f); b.setAttribute('aria-pressed', String(f === filter)); b.classList.toggle('hidden', f === 'skipped' && !skip && filter !== 'skipped'); });
@@ -149,6 +152,87 @@
     }
     if (!box.childNodes.length) box.append(el('div', 'muted', filter === 'todo' ? 'Nobody left to follow up. 🎉' : 'Nobody here.'));
   }
+
+  // ---- message them one by one: send, log, next ----------------------------------
+  const sentHere = new Set(); // "event name|person id" logged from here: not offered again, also while the event still runs
+  let run = null, turn = 0; // run: { name, ids, at, sent, skipped, unreachable }
+
+  const qrLink = (p) => (String(p.notes || '').match(/WhatsApp: (https:\/\/(?:wa\.me|api\.whatsapp\.com)\/qr\/\S+)/i) || [])[1] || '';
+  const reachable = (p) => !!window.CCMessage && CCMessage.channels(p, qrLink(p)).length > 0;
+  const stillOpen = (s) => s.state === 'open' || s.state === 'reply';
+  /** Those still to follow up, in the order of the checklist. */
+  function toMessage(e) {
+    const rows = e.people.map((p) => ({ p, s: stateOf(p, e) })).filter((r) => stillOpen(r.s) && !sentHere.has(e.name + '|' + r.p.id));
+    return GROUPS.flatMap((g) => rows.filter(g.test).sort(g.sort));
+  }
+
+  function startRun() {
+    const e = events().find((x) => x.name === name);
+    if (!e) return;
+    const all = toMessage(e);
+    run = { name: e.name, ids: all.filter((r) => reachable(r.p)).map((r) => r.p.id), at: 0, sent: 0, skipped: 0, unreachable: all.filter((r) => !reachable(r.p)).length };
+    $('oneSheet').classList.remove('hidden');
+    step('');
+  }
+
+  function step(note) {
+    const mine = ++turn;
+    const e = events().find((x) => x.name === run.name);
+    let p = null, s = null;
+    for (; run.at < run.ids.length; run.at++) { // someone dealt with meanwhile is passed over
+      p = e && e.people.find((x) => x.id === run.ids[run.at]);
+      s = p && stateOf(p, e);
+      if (s && stillOpen(s)) break;
+    }
+    const total = run.ids.length, finished = run.at >= total;
+    $('one-count').textContent = finished ? run.name : run.name + ' · ' + (run.at + 1) + ' of ' + total;
+    $('one-bar').style.width = (total ? Math.round((Math.min(run.at, total) / total) * 100) : 100) + '%';
+    $('one-msg').textContent = note;
+    $('oneSheet').scrollTop = 0;
+    const box = $('one-body');
+    if (finished) {
+      const passed = total - run.sent - run.skipped;
+      const lines = [total ? 'That was everyone in this round.' : 'There is nobody to message.', run.sent ? run.sent + ' logged as sent.' : '', run.skipped ? run.skipped + ' put under Skipped.' : '', passed > 0 ? passed + ' not logged: they stay on the checklist until a follow-up is recorded.' : '',
+        run.unreachable ? run.unreachable + (run.unreachable === 1 ? ' person has' : ' people have') + ' no phone, Telegram, LinkedIn or email, and ' + (run.unreachable === 1 ? 'was' : 'were') + ' left out.' : ''];
+      const card = el('div', 'afp');
+      for (const line of lines.filter(Boolean)) card.append(el('div', '', line));
+      const back = el('button', 'btn main', 'Back to the checklist'); back.type = 'button'; back.onclick = endRun;
+      box.replaceChildren(card, back);
+      return;
+    }
+    const key = run.name + '|' + p.id;
+    const card = el('div', 'afp');
+    const top = el('div', 'ptop');
+    top.append(el('b', '', p.name));
+    if (s.state === 'reply') top.append(el('span', 'tag due', 'wrote ' + short(s.date)));
+    else if (overdue(p)) top.append(el('span', 'tag due', 'due ' + short(p.next_followup)));
+    else if (p.tier) top.append(el('span', 'tag', p.tier));
+    card.append(top);
+    const sub = [p.role, p.company].filter(Boolean).join(' · ');
+    if (sub) card.append(el('div', 'muted', sub));
+    const text = about(p);
+    card.append(el('div', text ? 'afsaid' : 'afsaid muted', text || 'No notes yet. Add what you remember.'));
+    if (s.state === 'reply') card.append(el('div', 'warn', 'They have already written to you: change the message so it answers them.'));
+    card.append(CCMessage.panel({
+      details: p, event: run.name, whatsappLink: qrLink(p), personId: p.id,
+      logged: () => {
+        sentHere.add(key); run.sent++;
+        // a moment to see the tick, unless you have moved on already
+        setTimeout(() => { if (turn === mine && !$('oneSheet').classList.contains('hidden')) { run.at++; step('Logged for ' + p.name + '.'); } }, 900);
+      },
+    }));
+    const row = el('div', 'row');
+    const skip = el('button', '', 'Skip: no follow-up'); skip.type = 'button';
+    skip.onclick = () => { skipped.add(key); store.set('cc.after.skip', JSON.stringify([...skipped])); run.skipped++; run.at++; step(p.name + ' is under Skipped.'); };
+    const next = el('button', '', 'Next →'); next.type = 'button';
+    next.onclick = () => { run.at++; step(''); };
+    row.append(skip, next);
+    box.replaceChildren(card, row);
+  }
+
+  function endRun() { turn++; $('oneSheet').classList.add('hidden'); render(); }
+  $('one-close').onclick = endRun;
+  $('af-one').onclick = startRun;
 
   const message = (text) => { $('af-msg').textContent = text || ''; };
   async function check() {

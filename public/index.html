@@ -512,6 +512,15 @@ a{color:var(--accent)}
   </div>
 </div>
 
+<div class="sheet hidden" id="oneSheet" role="dialog" aria-label="Message one by one" style="z-index:16">
+  <div class="inner" style="gap:10px">
+    <div class="row" style="align-items:center"><button id="one-close" type="button" style="flex:none">← Checklist</button><b style="margin-left:auto;flex:none">Message one by one</b></div>
+    <div><div class="muted" id="one-count"></div><div class="prog"><i id="one-bar"></i></div></div>
+    <p class="muted" id="one-msg" role="status" style="margin:0"></p>
+    <div id="one-body" style="display:grid;gap:10px"></div>
+  </div>
+</div>
+
 <div class="sheet hidden" id="afterSheet" role="dialog" aria-label="After-event checklist">
   <div class="inner">
     <div class="row" style="align-items:center"><button id="af-close" type="button" style="flex:none">← Back</button><b style="margin-left:auto;flex:none">After-event checklist</b></div>
@@ -527,6 +536,7 @@ a{color:var(--accent)}
       <button class="chip" type="button" data-f="skipped">Skipped</button>
       <button class="chip" type="button" data-f="all">All</button>
     </div>
+    <button type="button" id="af-one" class="btn main hidden"></button>
     <button type="button" id="af-select">☑ One entry for several people</button>
     <p class="muted" id="af-msg" role="status" style="margin:0"></p>
     <div id="af-list"></div>

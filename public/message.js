@@ -85,7 +85,7 @@
     return 'No signal: saved on this phone. It goes to Notion by itself.';
   }
 
-  /** o: { details: {name, company, phone, email, linkedin, telegram}, event, whatsappLink, personId } */
+  /** o: { details: {name, company, phone, email, linkedin, telegram}, event, whatsappLink, personId, logged() } */
   function panel(o) {
     const d = o.details || {}, list = channels(d, o.whatsappLink);
     let lang = language(), used = null;
@@ -115,7 +115,8 @@
         try {
           note.textContent = await log({ type, person_ids: [o.personId], date: day(), today: day(), title: '', summary, direction: 'Outbound', needs_followup: false }, type + ' with ' + (d.name || 'a new contact'));
           b.textContent = 'Logged ✓';
-        } catch (e) { b.disabled = false; note.textContent = 'Not logged: ' + e.message; }
+        } catch (e) { b.disabled = false; note.textContent = 'Not logged: ' + e.message; return; }
+        if (o.logged) o.logged();
       };
       after.append(b, note);
     };
