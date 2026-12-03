@@ -12,6 +12,7 @@ import { exportInteractions, exportMeetings } from './export';
 import { addMeetingNotes, isDay, listMeetings } from './meetings';
 import { GoogleError, parseGoogleContact, saveToGoogle } from './google';
 import { createEvent, getEvent, listEvents, parseNewEvent } from './events';
+import { eventFollowups, parseFollowups } from './followups';
 import { readMe, updateMeValue } from './me';
 import { ackBookings, parseAck, tripsFeed } from './trips';
 import { libraryStatus, libraryUpload, isApp, listBackups, loadBackup, parseSave, saveBackup } from './backup';
@@ -402,6 +403,30 @@ async function handleTasks(req: Request, env: Env, url: URL): Promise<Response> 
   }
 }
 
+/** The after-event checklist: who of the people met at one event has been followed up since. */
+async function handleFollowups(req: Request, env: Env): Promise<Response> {
+  if (!env.NOTION_EVENTS_DB) return json({ error: 'NOTION_EVENTS_DB is not set.' }, 503);
+  const raw = await req.text();
+  if (raw.length > 20_000) return json({ error: 'Request too large.' }, 413);
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return json({ error: 'Body is not valid JSON.' }, 400);
+  }
+  const f = parseFollowups(body, new Date().toISOString().slice(0, 10));
+  if (typeof f === 'string') return json({ error: f }, 400);
+  const notion = new NotionClient(env.NOTION_TOKEN);
+  try {
+    const out = await eventFollowups({ notion, eventsDb: env.NOTION_EVENTS_DB, interactionsDb: env.NOTION_INTERACTIONS_DB, meetingsDb: env.NOTION_MEETINGS_DB }, f);
+    return out ? json(out, 200) : json({ error: 'That event is not in your Events database.' }, 404);
+  } catch (err) {
+    if (err instanceof NotionError) return json({ error: err.message }, err.status);
+    console.error(err);
+    return json({ error: 'Unexpected error.' }, 500);
+  }
+}
+
 /** The Events database: list the events to choose from, or create a new one. */
 async function handleEvents(req: Request, env: Env, path: string): Promise<Response> {
   if (!env.NOTION_EVENTS_DB) return json({ error: 'NOTION_EVENTS_DB is not set.' }, 503);
@@ -545,7 +570,7 @@ export default {
     // A contact card shared from "My QR": open to save the contact. Public, see vcard.ts.
     if (url.pathname === '/v') return req.method === 'GET' ? vcardResponse(url.searchParams.get('c'), url.searchParams.get('f') === '1') : json({ error: 'Use GET.' }, 405);
     // Everything else is a static file of the app.
-    const API: Record<string, string> = { '/capture': 'POST', '/me': 'GET', '/me/update': 'POST', '/events': 'GET', '/events/create': 'POST', '/people/update': 'POST', '/people/delete': 'POST', '/people/duplicates': 'GET', '/people/merge': 'POST', '/people/list': 'GET', '/people/history': 'GET', '/status': 'GET', '/tasks/list': 'GET', '/tasks/create': 'POST', '/tasks/update': 'POST', '/tasks/delete': 'POST', '/companies/list': 'GET', '/companies/history': 'GET', '/companies/create': 'POST', '/companies/update': 'POST', '/interactions/create': 'POST', '/contacts/google': 'POST', '/scan/lookup': 'POST', '/export/interactions': 'GET', '/export/meetings': 'GET', '/meetings/upcoming': 'GET', '/meetings/notes': 'POST' };
+    const API: Record<string, string> = { '/capture': 'POST', '/me': 'GET', '/me/update': 'POST', '/events': 'GET', '/events/create': 'POST', '/events/followups': 'POST', '/people/update': 'POST', '/people/delete': 'POST', '/people/duplicates': 'GET', '/people/merge': 'POST', '/people/list': 'GET', '/people/history': 'GET', '/status': 'GET', '/tasks/list': 'GET', '/tasks/create': 'POST', '/tasks/update': 'POST', '/tasks/delete': 'POST', '/companies/list': 'GET', '/companies/history': 'GET', '/companies/create': 'POST', '/companies/update': 'POST', '/interactions/create': 'POST', '/contacts/google': 'POST', '/scan/lookup': 'POST', '/export/interactions': 'GET', '/export/meetings': 'GET', '/meetings/upcoming': 'GET', '/meetings/notes': 'POST' };
     const method = API[url.pathname];
     if (!method) {
       return env.ASSETS ? env.ASSETS.fetch(req) : json({ error: 'Not found.' }, 404);
@@ -569,6 +594,7 @@ export default {
     if (url.pathname.startsWith('/companies/')) return handleCompanies(req, env, url);
     if (url.pathname.startsWith('/tasks/')) return handleTasks(req, env, url);
     if (url.pathname.startsWith('/people/')) return handlePeople(req, env, url);
+    if (url.pathname === '/events/followups') return handleFollowups(req, env);
     if (url.pathname === '/events' || url.pathname === '/events/create') return handleEvents(req, env, url.pathname);
 
     const length = Number(req.headers.get('Content-Length') ?? '0');

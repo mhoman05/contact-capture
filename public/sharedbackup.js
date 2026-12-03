@@ -67,7 +67,7 @@ SharedBackup.configured = () => !!SharedBackup.token();
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const KEYS = ['cc.fu', 'cc.auto', 'cc.meet', 'cc.scans', 'cc.me.over', 'cc.me.groups', 'cc.dupe.no', 'cc.log.type', 'cc.p.sort', 'cc.p.mode', 'cc.c.sort', 'cc.t.filter', 'cc.t.list'];
+  const KEYS = ['cc.fu', 'cc.auto', 'cc.meet', 'cc.scans', 'cc.me.over', 'cc.me.groups', 'cc.dupe.no', 'cc.log.type', 'cc.p.sort', 'cc.p.mode', 'cc.c.sort', 'cc.t.filter', 'cc.t.list', 'cc.mic.lang', 'cc.after.skip'];
   const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage full or off */ } };
   /** What is only on this phone. Never the access token or the lock, and not the waiting changes (replaying old ones later could undo newer edits). */

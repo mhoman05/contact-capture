@@ -177,6 +177,8 @@
     for (const id of ['recList', 'recFilter', 'recTools', 'recCount']) $(id).classList.toggle('hidden', dupMode);
     $('dupList').classList.toggle('hidden', !dupMode);
     $('recSort').value = ui.sort; $('recTier').value = ui.tier; fillEventSelect();
+    $('recAfter').classList.toggle('hidden', dupMode || !all().some((p) => p.events.length));
+    if (window.CCAfter) CCAfter.refreshView();
     const quiet = all().filter((p) => lastSeen(p) < plusDays(-90)).length;
     $('recChips').querySelector('[data-f=quiet]').textContent = 'Quiet 90+ days' + (quiet ? ' (' + quiet + ')' : '');
     $('recChips').querySelector('[data-f=due]').textContent = 'Follow up' + (all().filter(due).length ? ' (' + all().filter(due).length + ')' : '');
@@ -307,12 +309,45 @@
   }
   // ---- log a meeting or interaction -------------------------------------------------------------
   const DIRECTION_TYPES = ['Call', 'Online call', 'WhatsApp / Message', 'Email', 'LinkedIn'];
-  function openLog(p) {
-    current = p;
-    $('l-who').textContent = p.name;
-    $('l-type').value = store.get('cc.log.type', 'In person'); $('l-date').value = today();
-    $('l-dir').value = ''; $('l-title').value = ''; $('l-summary').value = ''; $('l-fu').checked = false; $('l-next').value = 'keep';
-    $('l-cur').textContent = p.next_followup ? 'Currently: ' + p.next_followup : 'Currently: none set';
+  const LOG_MAX = 1900; // what one Notion text field takes; the service would cut off the rest
+  const mic = window.CCMic ? CCMic.attach({ box: $('l-summary'), button: $('l-mic'), lang: $('l-miclang'), side: $('l-micside'), status: $('l-micmsg'), changed: () => countLog() }) : { stop() {} };
+  if (!window.CCMic) $('l-micside').classList.add('hidden');
+  function countLog() {
+    const n = $('l-summary').value.trim().length;
+    $('l-count').classList.toggle('hidden', n < LOG_MAX - 400);
+    $('l-count').classList.toggle('late', n > LOG_MAX);
+    $('l-count').textContent = n > LOG_MAX ? 'Too long by ' + (n - LOG_MAX) + ' characters. Shorten it before saving.' : n + ' of ' + LOG_MAX + ' characters';
+  }
+  $('l-summary').addEventListener('input', countLog);
+  let fromList = false; // opened from the after-event checklist: go back there after saving
+  let group = []; // the ids of the people this entry is about
+  let autoNext = false; // the follow-up choice was preselected for one person, not picked by you
+  const groupPeople = () => group.map((id) => state.items[id] || (current && current.id === id ? current : null)).filter(Boolean);
+  /** "Ann Adams", "Ann Adams and Bob Brown" or "Ann Adams and 3 others", as the service words its titles. */
+  const withNames = (list) => (list.length > 2 ? list[0].name + ' and ' + (list.length - 1) + ' others' : list.map((p) => p.name).join(' and '));
+  function showGroup() {
+    const list = groupPeople(), many = list.length > 1;
+    $('l-who').textContent = many ? list.length + ' people' : list[0] ? list[0].name : '';
+    if (window.CCPick) CCPick.chips($('l-people'), group, many ? (id) => { group = group.filter((x) => x !== id); showGroup(); } : null);
+    $('l-nexthead').textContent = many ? 'Next follow-up for all ' + list.length : 'Next follow-up with this person';
+    $('l-cur').textContent = many ? 'Your choice applies to each of them.' : list[0] && list[0].next_followup ? 'Currently: ' + list[0].next_followup : 'Currently: none set';
+    if (many && autoNext) { $('l-next').value = 'keep'; autoNext = false; }
+  }
+  $('l-next').onchange = () => { autoNext = false; };
+  $('l-add').onclick = () => {
+    mic.stop();
+    const events = groupPeople().flatMap((p) => p.events.map((n, i) => ({ n, d: p.event_dates[i] || '' }))).sort((a, b) => b.d.localeCompare(a.d)).map((x) => x.n);
+    CCPick.open({ ids: group, events: [...new Set(events)], button: (n) => (n ? 'Done (' + n + (n === 1 ? ' person)' : ' people)') : 'Tick who was there'), done: (ids) => { group = ids; showGroup(); } });
+  };
+  /** start: { type, direction, next, ids } preselects those fields (used by the after-event checklist). */
+  function openLog(p, start) {
+    current = p; fromList = !!start;
+    mic.stop(); $('l-micmsg').textContent = '';
+    group = (start && start.ids) || [p.id];
+    $('l-type').value = (start && start.type) || store.get('cc.log.type', 'In person'); $('l-date').value = today();
+    $('l-dir').value = (start && start.direction) || ''; $('l-title').value = ''; $('l-summary').value = ''; $('l-fu').checked = false; $('l-next').value = (start && start.next) || 'keep';
+    countLog(); $('l-save').disabled = false;
+    autoNext = !!(start && start.next && start.next !== 'keep'); showGroup();
     $('l-msg').textContent = ''; $('l-msg').classList.remove('bad'); typeChanged();
     $('logSheet').classList.remove('hidden'); $('logSheet').scrollTop = 0;
   }
@@ -323,11 +358,12 @@
   }
   $('l-type').onchange = typeChanged;
   document.querySelectorAll('[data-ldate]').forEach((b) => { b.onclick = () => { $('l-date').value = plusDays(Number(b.dataset.ldate)); }; });
-  $('l-close').onclick = () => $('logSheet').classList.add('hidden');
+  const closeLog = () => { mic.stop(); $('logSheet').classList.add('hidden'); if (fromList) current = null; };
+  $('l-close').onclick = closeLog;
   $('pv-log').onclick = () => { if (current) openLog(current); };
   /** A just-logged entry, shown at once in the person's history and counted as their last contact. */
-  function localLog(p, body, logged) {
-    const item = { kind: body.type === 'Meeting' ? 'meeting' : 'interaction', title: (logged && logged.title) || body.title || body.type + ' with ' + p.name, type: body.type, date: body.date, summary: body.summary, url: (logged && logged.url) || '', pending: !logged };
+  function localLog(p, body, logged, names) {
+    const item = { kind: body.type === 'Meeting' ? 'meeting' : 'interaction', title: (logged && logged.title) || body.title || body.type + ' with ' + (names || p.name), type: body.type, date: body.date, summary: body.summary, url: (logged && logged.url) || '', pending: !logged };
     if (logged) history.delete(p.id); // read again from Notion, with the link to the page
     else if (history.has(p.id)) history.set(p.id, [item, ...history.get(p.id)].sort((a, b) => b.date.localeCompare(a.date)));
     const q = { ...(state.items[p.id] || p) };
@@ -337,35 +373,47 @@
   }
   $('l-save').onclick = async () => {
     if (!current) return;
-    const p = current, type = $('l-type').value;
-    const body = { type, person_ids: [p.id], date: $('l-date').value || today(), today: today(), title: $('l-title').value.trim(), summary: $('l-summary').value.trim(), direction: DIRECTION_TYPES.includes(type) ? $('l-dir').value : '', needs_followup: type !== 'Meeting' && $('l-fu').checked };
+    mic.stop(); countLog();
+    if ($('l-summary').value.trim().length > LOG_MAX) { $('l-msg').classList.add('bad'); $('l-msg').textContent = 'Not saved yet: the text is too long.'; return; }
+    const people = groupPeople();
+    if (!people.length) return;
+    const origin = people.find((x) => x.id === current.id) || people[0], names = withNames(people);
+    const type = $('l-type').value, back = fromList;
+    const body = { type, person_ids: people.map((x) => x.id), date: $('l-date').value || today(), today: today(), title: $('l-title').value.trim(), summary: $('l-summary').value.trim(), direction: DIRECTION_TYPES.includes(type) ? $('l-dir').value : '', needs_followup: type !== 'Meeting' && $('l-fu').checked };
     const n = $('l-next').value;
-    const followBody = n !== 'keep' ? { id: p.id, today: today(), next_followup: n === 'clear' ? '' : plusDays(Number(n)) } : null;
+    const followDate = n === 'keep' ? null : n === 'clear' ? '' : plusDays(Number(n));
     $('l-save').disabled = true; $('l-msg').classList.remove('bad'); $('l-msg').textContent = 'Saving to Notion…';
     let logged = null, queued = false;
     try {
       ({ logged } = await api('/interactions/create', { method: 'POST', body: JSON.stringify(body) }));
     } catch (e) {
       if (!e.retryable) { $('l-msg').classList.add('bad'); $('l-msg').textContent = 'Not saved: ' + e.message; $('l-save').disabled = false; return; }
-      CCOutbox.add({ kind: 'log', path: '/interactions/create', body, label: type + ' with ' + p.name, personId: p.id }); queued = true;
+      CCOutbox.add({ kind: 'log', path: '/interactions/create', body, label: type + ' with ' + names, personId: people[0].id, personIds: body.person_ids }); queued = true;
     }
     store.set('cc.log.type', type);
-    let q = localLog(p, body, logged);
-    if (followBody) {
-      try {
-        if (queued) throw Object.assign(new Error('waiting'), { retryable: true }); // keep the order: the log first, then the follow-up date
-        const { person } = await api('/people/update', { method: 'POST', body: JSON.stringify(followBody) });
-        q = { ...norm(person), last_contact: q.last_contact };
-      } catch (e) {
-        if (e.retryable) { CCOutbox.add({ kind: 'person', path: '/people/update', body: followBody, label: 'Follow-up date for ' + p.name, personId: p.id }); q = applyPatch(q, followBody); queued = true; }
-        else { $('p-vmsg').textContent = 'Logged, but the follow-up date was not saved: ' + e.message; }
+    const after = people.map((p) => localLog(p, body, logged, names));
+    const failed = [];
+    if (followDate !== null) {
+      for (let i = 0; i < after.length; i++) {
+        const p = people[i], followBody = { id: p.id, today: today(), next_followup: followDate };
+        if (after.length > 1) $('l-msg').textContent = 'Saving the follow-up date, ' + (i + 1) + ' of ' + after.length + '…';
+        try {
+          if (!logged) throw Object.assign(new Error('waiting'), { retryable: true }); // keep the order: the log first, then the follow-up date
+          const { person } = await api('/people/update', { method: 'POST', body: JSON.stringify(followBody) });
+          after[i] = { ...norm(person), last_contact: after[i].last_contact };
+        } catch (e) {
+          if (e.retryable) { CCOutbox.add({ kind: 'person', path: '/people/update', body: followBody, label: 'Follow-up date for ' + p.name, personId: p.id }); after[i] = applyPatch(after[i], followBody); queued = true; }
+          else failed.push(p.name + ' (' + e.message + ')');
+        }
       }
     }
-    state.items[p.id] = q; await persist(); render();
+    for (const q of after) state.items[q.id] = q;
+    await persist(); render();
     if (logged) stale = true;
-    $('logSheet').classList.add('hidden');
-    openSheet(q);
-    $('p-vmsg').textContent = queued ? 'No signal: saved on this phone. It goes to Notion by itself when you are online.' : 'Logged: ' + logged.title + ' (' + logged.date + ').';
+    closeLog();
+    const message = (queued ? 'No signal: saved on this phone. It goes to Notion by itself when you are online.' : 'Logged: ' + logged.title + ' (' + logged.date + ').') + (failed.length ? ' The follow-up date was not saved for ' + failed.join(', ') + '.' : '');
+    if (window.CCAfter) CCAfter.logged(logged ? body : null, message);
+    if (!back) { openSheet(state.items[origin.id]); $('p-vmsg').textContent = message; }
     $('l-save').disabled = false;
   };
 
@@ -413,7 +461,7 @@
     $('personSheet').classList.remove('hidden'); $('personSheet').scrollTop = 0;
   }
   function setEditing(on) { editing = on; $('pv').classList.toggle('hidden', on); $('pe').classList.toggle('hidden', !on); }
-  const closeSheet = () => { $('personSheet').classList.add('hidden'); current = null; };
+  const closeSheet = () => { $('personSheet').classList.add('hidden'); current = null; if (window.CCAfter) CCAfter.refreshView(); };
   $('p-close').onclick = () => (editing ? setEditing(false) : closeSheet());
   $('p-edit').onclick = () => { setEditing(true); $('personSheet').scrollTop = 0; };
   $('p-cancel').onclick = () => { openSheet(current); };
@@ -543,6 +591,7 @@
   $('recTier').onchange = () => { ui.tier = $('recTier').value; render(); };
   $('recEvent').onchange = () => { ui.event = $('recEvent').value; render(); };
   $('recReload').onclick = () => sync(true);
+  $('recAfter').onclick = () => { if (window.CCAfter) CCAfter.open(ui.event); };
 
   // ---- changes waiting to be sent, and notes about them ----------------------------------------------
   function renderOutbox() {
@@ -567,12 +616,18 @@
     });
     CCOutbox.handle('log', {
       done(op) {
-        history.delete(op.personId); stale = true;
-        const q = state.items[op.personId];
-        if (q && op.body.date <= today() && op.body.date > (q.last_contact || '')) { q.last_contact = op.body.date; persist(); render(); }
-        if (current && current.id === op.personId && !editing) loadHistory(current);
+        stale = true;
+        let changed = false;
+        for (const id of op.body.person_ids) {
+          history.delete(id);
+          const q = state.items[id];
+          if (q && op.body.date <= today() && op.body.date > (q.last_contact || '')) { q.last_contact = op.body.date; changed = true; }
+        }
+        if (changed) { persist(); render(); }
+        if (current && op.body.person_ids.includes(current.id) && !editing) loadHistory(current);
+        if (window.CCAfter) CCAfter.logged(op.body);
       },
-      failed(op) { history.delete(op.personId); stale = true; sync(true); },
+      failed(op) { for (const id of op.body.person_ids) history.delete(id); stale = true; sync(true); },
     });
     CCOutbox.onChange(() => { renderOutbox(); });
     renderOutbox(); CCOutbox.flush();
@@ -584,6 +639,7 @@
     quickUpdate,
     cityOf,
     openPerson(id) { const p = state.items[id]; if (p) openSheet(p); },
+    openLog(id, start) { const p = state.items[id]; if (p) openLog(p, start || {}); },
     show() { render(); if (window.CCOutbox) CCOutbox.flush(); if (!syncing && (stale || Date.now() - loadedAt > 60000)) sync(); },
     invalidate() { stale = true; },
     refreshBadge() { if (cfg().tok && !syncing && (stale || Date.now() - loadedAt > 300000)) sync(); else updateBadge(); },

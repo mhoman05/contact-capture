@@ -112,6 +112,32 @@ select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--li
 .spin{width:18px;height:18px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
 a{color:var(--accent)}
+.dictate{display:flex;gap:8px;align-items:flex-start}
+.dictate textarea{flex:1;min-width:0;min-height:128px}
+.micside{display:grid;gap:6px;flex:none;width:64px}
+.micside .mic{height:64px;padding:0;font-size:24px}
+.micside .mic.on{background:var(--bad);color:#fff;border-color:var(--bad)}
+.micside select{padding:4px;min-height:40px;font-size:13px}
+.prog{height:8px;background:var(--soft);border-radius:99px;overflow:hidden;margin:10px 0 6px}
+.prog i{display:block;height:100%;background:var(--accent)}
+.afhead{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:10px 2px 6px}
+.afp{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.afp .ptop{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.afp .ptop b{cursor:pointer;overflow-wrap:anywhere}
+.afp .ptop .tag{white-space:nowrap}
+.tag.ok{color:var(--ok);font-weight:600}
+.afsaid{font-size:14px;margin:6px 0 8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.afacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.afacts>*{min-height:38px;padding:6px 11px;font-size:13px;text-decoration:none}
+.afacts .log{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.afacts .skip{margin-left:auto;background:transparent;border-color:transparent;color:var(--mute)}
+.whochips{display:flex;gap:6px;flex-wrap:wrap}
+.whochips .who-chip{min-height:34px;padding:4px 11px;font-size:13.5px;border-radius:999px;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);opacity:1}
+.pick{display:flex;gap:10px;align-items:flex-start;margin:0 0 8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;color:var(--ink);font-size:16px;cursor:pointer}
+.pick.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.pick input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--accent)}
+.pick b,.pick .muted{display:block}
+.pickbar{position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
 </style>
 </head>
 <body>
@@ -344,6 +370,7 @@ a{color:var(--accent)}
         <select id="recEvent" aria-label="Event"><option value="">Any event</option></select>
         <select id="recTier" aria-label="Tier"><option value="">Any tier</option><option value="A - Key">Tier A</option><option value="B - Important">Tier B</option><option value="C - Network">Tier C</option><option value="none">No tier</option></select>
       </div>
+      <button id="recAfter" type="button" class="hidden" style="width:100%;margin-top:8px">📋 After-event checklist</button>
       <p class="muted" id="recCount" style="margin:8px 0 0"></p>
       <div id="recList" style="margin-top:6px"></div>
       <div id="dupList" class="hidden" style="margin-top:10px"></div>
@@ -391,6 +418,9 @@ a{color:var(--accent)}
   <div class="inner">
     <div class="row" style="align-items:center"><button id="l-close" type="button" style="flex:none">← Back</button><b id="l-who" style="margin-left:auto"></b></div>
     <section class="card">
+      <label>Who was there?</label>
+      <div class="whochips" id="l-people"></div>
+      <button type="button" class="chip" id="l-add" style="margin-top:8px;min-height:36px">＋ Add someone</button>
       <label for="l-type">What was it?</label>
       <select id="l-type">
         <optgroup label="Interaction">
@@ -405,11 +435,17 @@ a{color:var(--accent)}
       <div id="l-dirwrap"><label for="l-dir">Direction</label>
         <select id="l-dir"><option value="">—</option><option>Outbound</option><option>Inbound</option></select></div>
       <label for="l-title">Title (optional)</label><input type="text" id="l-title" autocomplete="off" placeholder="Made from the type and the name">
-      <label for="l-summary">What was discussed</label><textarea id="l-summary" placeholder="Key points, what you agreed…"></textarea>
+      <label for="l-summary">What was discussed</label>
+      <div class="dictate">
+        <textarea id="l-summary" placeholder="Type, or tap the microphone and talk: key points, what you agreed…"></textarea>
+        <div class="micside" id="l-micside"><button type="button" class="mic" id="l-mic">🎤</button><select id="l-miclang" aria-label="Dictation language"><option value="en-GB">EN</option><option value="es-ES">ES</option><option value="de-DE">DE</option></select></div>
+      </div>
+      <p class="muted" id="l-micmsg" role="status" style="margin:4px 0 0"></p>
+      <p class="muted hidden" id="l-count" style="margin:4px 0 0"></p>
       <label class="check" id="l-fuwrap"><input type="checkbox" id="l-fu"><span>Needs follow-up (flags it in Notion)</span></label>
     </section>
     <section class="card">
-      <h2>Next follow-up with this person</h2>
+      <h2 id="l-nexthead">Next follow-up with this person</h2>
       <p class="muted" id="l-cur" style="margin:0 0 8px"></p>
       <select id="l-next" aria-label="Next follow-up">
         <option value="keep">Leave as it is</option><option value="3">In 3 days</option><option value="7">In 1 week</option><option value="14">In 2 weeks</option><option value="30">In 1 month</option><option value="clear">No follow-up needed</option>
@@ -417,6 +453,39 @@ a{color:var(--accent)}
     </section>
     <button class="primary" id="l-save" type="button">Log it in Notion</button>
     <p class="muted" id="l-msg" role="status" style="margin:0"></p>
+  </div>
+</div>
+
+<div class="sheet hidden" id="pickSheet" role="dialog" aria-label="Select people" style="z-index:19">
+  <div class="inner" style="gap:10px">
+    <div class="row" style="align-items:center"><button id="pk-close" type="button" style="flex:none">← Back</button><b style="margin-left:auto;flex:none">Select people</b></div>
+    <input type="text" id="pk-search" placeholder="Search a name to add…" autocomplete="off">
+    <div class="chips chipsrow" id="pk-filters" style="margin:0"></div>
+    <div class="whochips" id="pk-chosen"></div>
+    <div id="pk-list"></div>
+    <div class="pickbar"><p class="muted" id="pk-msg" role="status" style="margin:0 0 6px"></p><button class="primary" id="pk-done" type="button"></button></div>
+  </div>
+</div>
+
+<div class="sheet hidden" id="afterSheet" role="dialog" aria-label="After-event checklist">
+  <div class="inner">
+    <div class="row" style="align-items:center"><button id="af-close" type="button" style="flex:none">← Back</button><b style="margin-left:auto;flex:none">After-event checklist</b></div>
+    <section class="card">
+      <select id="af-event" aria-label="Event"></select>
+      <p class="muted" id="af-sub" style="margin:8px 0 0"></p>
+      <div class="prog"><i id="af-bar"></i></div>
+      <div id="af-count"></div>
+    </section>
+    <div class="chips chipsrow" id="af-chips" style="margin:0">
+      <button class="chip" type="button" data-f="todo">To follow up</button>
+      <button class="chip" type="button" data-f="done">Done</button>
+      <button class="chip" type="button" data-f="skipped">Skipped</button>
+      <button class="chip" type="button" data-f="all">All</button>
+    </div>
+    <button type="button" id="af-select">☑ One entry for several people</button>
+    <p class="muted" id="af-msg" role="status" style="margin:0"></p>
+    <div id="af-list"></div>
+    <p class="muted" style="margin:0">Followed up means a message, email, call or meeting logged after the event ended; an <i>In person</i> note counts from the third day after it. What you did not log does not count.</p>
   </div>
 </div>
 
@@ -922,7 +991,10 @@ a{color:var(--accent)}
 <script src="events.js"></script>
 <script src="tasks.js"></script>
 <script src="outbox.js"></script>
+<script src="mic.js"></script>
+<script src="pick.js"></script>
 <script src="recent.js"></script>
+<script src="after.js"></script>
 <script src="companies.js"></script>
 <script src="meetings.js"></script>
 <script src="vcard.js"></script>

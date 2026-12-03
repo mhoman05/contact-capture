@@ -18,7 +18,7 @@
     onChange(fn) { listeners.push(fn); },
     all: () => read(KEY),
     count(kind) { return read(KEY).filter((o) => !kind || o.kind === kind).length; },
-    /** op: { kind, path, body, label, personId? } */
+    /** op: { kind, path, body, label, personId?, personIds? } */
     add(op) {
       const list = read(KEY);
       const saved = { ...op, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), tries: 0 };
@@ -34,7 +34,9 @@
       try {
         const blocked = new Set(); // a person's edits go in order: if one waits, the later ones wait too
         for (const op of read(KEY)) {
-          if (op.personId && blocked.has(op.personId)) continue;
+          const who = op.personIds || (op.personId ? [op.personId] : []); // an entry can be about several people
+          const hold = () => who.forEach((id) => blocked.add(id));
+          if (who.some((id) => blocked.has(id))) { hold(); continue; }
           let res, data = {};
           try {
             res = await fetch(location.origin + op.path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify(op.body), signal: AbortSignal.timeout(30000) });
@@ -48,7 +50,7 @@
             const list = read(KEY); const mine = list.find((o) => o.id === op.id);
             if (mine && ++mine.tries >= MAX_TRIES) { write(KEY, list.filter((o) => o.id !== op.id)); outbox._fail(op, message); }
             else write(KEY, list);
-            if (op.personId) blocked.add(op.personId);
+            hold();
             continue;
           }
           drop(); outbox._fail(op, message);
