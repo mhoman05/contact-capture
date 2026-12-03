@@ -42,6 +42,12 @@ button.icon{padding:0;width:44px}
 .thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .chip{font-size:13px;padding:4px 10px;min-height:0;border-radius:999px}
+.btn{text-decoration:none}
+.btn.main{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.msgbox{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.msgbox textarea{margin-top:8px}
+.msgbox .row>*{flex:1 1 40%}
+.msgbox .chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .check{display:flex;align-items:flex-start;gap:10px;margin-top:12px;color:var(--ink);font-size:15px}
 .check input{width:22px;height:22px;margin:1px 0 0;flex:none}
 .muted{color:var(--mute);font-size:14px}
@@ -169,6 +175,13 @@ a{color:var(--accent)}
       <button id="save" class="primary">Save</button>
     </div>
     <p class="muted" id="setupMsg" role="status"></p>
+    <h2 style="margin-top:20px">Ready-made messages</h2>
+    <p class="muted" style="margin:0">Offered after you add someone. <b>{name}</b> becomes their first name, <b>{event}</b> the event and <b>{company}</b> their company. A part in [square brackets] is left out when it is not known. Changes save as you type.</p>
+    <label for="msg-en">English</label><textarea id="msg-en"></textarea>
+    <label for="msg-es">Spanish</label><textarea id="msg-es"></textarea>
+    <label for="msg-de">German</label><textarea id="msg-de"></textarea>
+    <div class="row" style="margin-top:8px"><button id="msg-reset" type="button" class="chip">Back to the standard messages</button></div>
+    <p class="muted" id="msg-note" role="status" style="margin:4px 0 0"></p>
     <h2 style="margin-top:20px">App lock</h2>
     <label class="check"><input type="checkbox" id="lockOn"><span>Lock People, Tasks and My QR with my fingerprint</span></label>
     <p class="muted" id="lockHelp" style="margin:4px 0 0"></p>
@@ -517,7 +530,7 @@ a{color:var(--accent)}
     <button type="button" id="af-select">☑ One entry for several people</button>
     <p class="muted" id="af-msg" role="status" style="margin:0"></p>
     <div id="af-list"></div>
-    <p class="muted" style="margin:0">Followed up means a message, email, call or meeting logged after the event ended; an <i>In person</i> note counts from the third day after it. What you did not log does not count.</p>
+    <p class="muted" style="margin:0">Followed up means a message, email, call or meeting logged after the event ended, or a message you sent on its last day; an <i>In person</i> note counts from the third day after it. What you did not log does not count.</p>
   </div>
 </div>
 
@@ -700,6 +713,7 @@ a{color:var(--accent)}
 <script src="qrcode.js"></script>
 <script src="jsqr.js"></script>
 <script src="scan.js"></script>
+<script src="message.js"></script>
 <script>
 (() => {
   'use strict';
@@ -836,7 +850,8 @@ a{color:var(--accent)}
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 
   window.ccRender = (d) => renderOutcome(d);
-  function renderOutcome(data) {
+  // ready: { open: show the message at once (one typed or scanned person), whatsappLink: from a WhatsApp profile code }
+  function renderOutcome(data, ready = {}) {
     const nodes = [];
     for (const r of data.results || []) {
       const box = el('div', 'res');
@@ -870,6 +885,16 @@ a{color:var(--accent)}
         links.append(un);
       }
       box.append(links);
+      if (r.details && window.CCMessage) {
+        const make = () => CCMessage.panel({ details: r.details, event: r.event, whatsappLink: ready.whatsappLink, personId: r.person_id });
+        if (ready.open && data.results.length === 1) box.append(make());
+        else {
+          const m = el('button', 'chip', '💬 Send a message'); m.type = 'button';
+          let shown = null;
+          m.onclick = () => { if (shown) { shown.remove(); shown = null; } else { shown = make(); box.append(shown); } };
+          links.append(m);
+        }
+      }
       nodes.push(box);
     }
     if ((data.results || []).some((r) => r.needs_review)) nodes.push(el('p', 'muted', 'New people are marked “Needs review” in Notion. Find them in People → “To review (captured)” and untick the box when done.'));
@@ -931,10 +956,10 @@ a{color:var(--accent)}
     refresh();
     (r.fields.name ? $('m-company') : $('m-name')).focus();
     if (r.lookup && cfg().tok && navigator.onLine !== false) {
-      // LinkedIn and WhatsApp codes are short links: the service follows them to find the profile address and, if the site shows it, the name.
+      // The service reads the page behind the code (LinkedIn, WhatsApp, Telegram) for the profile address and, if the site shows it, the name.
       $('scanMsg').textContent = 'Scanned ' + r.label + '. Looking up the name…';
       try {
-        const res = await fetch(cfg().url + '/scan/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg().tok }, body: JSON.stringify({ url: text }), signal: AbortSignal.timeout(10000) });
+        const res = await fetch(cfg().url + '/scan/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg().tok }, body: JSON.stringify({ url: r.lookupUrl || text }), signal: AbortSignal.timeout(10000) });
         if (res.ok && scanId === id) {
           const better = CCScan.applyLookup(r, await res.json());
           if (better.fields.linkedin && better.fields.linkedin !== r.fields.linkedin) $('m-linkedin').value = better.fields.linkedin;
@@ -971,6 +996,8 @@ a{color:var(--accent)}
     $('result').classList.add('hidden');
     const note = state.images.length ? '' : $('note').value.trim(); // with photos, each photo carries its own note
     let body = null;
+    // Read before the form is cleared: a WhatsApp profile code has no number, only a link that was put in the note.
+    const whatsappLink = ($('note').value.match(/https:\/\/(?:wa\.me|api\.whatsapp\.com)\/qr\/\S+/i) || [''])[0];
     try {
       const images = [];
       for (const im of state.images) images.push({ media_type: 'image/jpeg', data: await toJpegBase64(im.blob), note: (im.note || '').trim() });
@@ -995,13 +1022,15 @@ a{color:var(--accent)}
           if (scanId) CCScan.saved.mark(scanId, 'added');
           clearInputs(); renderScans();
           const n = await CCQueue.count();
-          showResult([el('div', 'warn', problem + ' Saved on this phone (' + n + ' waiting). It sends by itself when you are back online with the app open.')]);
+          const waiting = [el('div', 'warn', problem + ' Saved on this phone (' + n + ' waiting). It sends by itself when you are back online with the app open.')];
+          if (body.contact && !body.images.length && window.CCMessage) waiting.push(CCMessage.panel({ details: body.contact, event: window.CCEvent ? CCEvent.name() : '', whatsappLink, personId: null }));
+          showResult(waiting);
         } else showResult([el('div', 'err', problem + ' Your photos are still here, try again.')]);
       } else if (!res.ok) {
         const msg = res.status === 401 ? 'The access token was not accepted. Check it in settings (⚙).' : (data.error || 'Something went wrong (' + res.status + ').');
         showResult([el('div', 'err', msg)]);
       } else {
-        renderOutcome(data);
+        renderOutcome(data, { open: !!body.contact && !body.images.length, whatsappLink });
         if ((data.results || []).length) { if (scanId) CCScan.saved.mark(scanId, 'added'); clearInputs(); renderScans(); if (window.CCRecent) CCRecent.invalidate(); }
       }
     } catch (e) {

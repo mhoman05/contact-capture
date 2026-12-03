@@ -15,6 +15,7 @@
   const plus = (day, n) => { const d = at(day); d.setDate(d.getDate() + n); return ymd(d); };
   const short = (day) => at(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const REMOTE = ['Call', 'Online call', 'WhatsApp / Message', 'Email', 'LinkedIn', 'Meeting'];
+  const WRITTEN = ['WhatsApp / Message', 'LinkedIn', 'Email'];
   const DONE_WORDS = { Email: 'emailed', Call: 'called', 'Online call': 'online call', 'WhatsApp / Message': 'messaged', LinkedIn: 'LinkedIn', 'In person': 'met', Meeting: 'meeting' };
 
   let name = '', filter = 'todo', busy = false;
@@ -40,7 +41,8 @@
   /** Logged on this phone but perhaps not yet in Notion's answer (same rule as the service). */
   function localContact(p, end) {
     const waiting = window.CCOutbox ? CCOutbox.all().filter((o) => o.kind === 'log').map((o) => ({ ...o.body, waiting: true })) : [];
-    const found = [...justLogged, ...waiting].filter((b) => b.person_ids.includes(p.id) && b.type !== 'Event' && b.date <= today() && b.date > (REMOTE.includes(b.type) ? end : plus(end, 2)));
+    const sentThatDay = (b) => b.date === end && b.direction === 'Outbound' && WRITTEN.includes(b.type);
+    const found = [...justLogged, ...waiting].filter((b) => b.person_ids.includes(p.id) && b.type !== 'Event' && b.date <= today() && (sentThatDay(b) || b.date > (REMOTE.includes(b.type) ? end : plus(end, 2))));
     return found.find((b) => b.direction !== 'Inbound') || found[0] || null;
   }
   function stateOf(p, e) {

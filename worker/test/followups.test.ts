@@ -18,6 +18,13 @@ describe('what counts as following up an event', () => {
     expect(countsAsFollowup(c('2026-11-20', 'Event'), END, TODAY)).toBe(false);
     expect(countsAsFollowup(c('2026-12-10', 'Meeting'), END, TODAY)).toBe(false);
   });
+  it('counts a message you sent already on the last day of the event, but nothing else from that day', () => {
+    for (const type of ['WhatsApp / Message', 'LinkedIn', 'Email']) expect(countsAsFollowup(c(END, type, 'Outbound'), END, TODAY)).toBe(true);
+    expect(countsAsFollowup(c(END, 'Email', 'Inbound'), END, TODAY)).toBe(false);
+    for (const type of ['In person', 'Call', 'Meeting', 'Event']) expect(countsAsFollowup(c(END, type, 'Outbound'), END, TODAY)).toBe(false);
+    expect(countsAsFollowup(c('2026-10-27', 'LinkedIn', 'Outbound'), END, TODAY)).toBe(false);
+  });
+
   it('is "your turn" when only they have written since', () => {
     expect(followupState([c('2026-11-02', 'Email', 'Inbound')], END, TODAY)).toEqual({ state: 'reply', date: '2026-11-02', type: 'Email' });
     expect(followupState([c('2026-11-02', 'Email', 'Inbound'), c('2026-11-03', 'Email', 'Outbound')], END, TODAY)).toEqual({ state: 'done', date: '2026-11-03', type: 'Email' });

@@ -628,22 +628,25 @@
       failed() { stale = true; sync(true); },
     });
     CCOutbox.handle('log', {
-      done(op) {
-        stale = true;
-        let changed = false;
-        for (const id of op.body.person_ids) {
-          history.delete(id);
-          const q = state.items[id];
-          if (q && op.body.date <= today() && op.body.date > (q.last_contact || '')) { q.last_contact = op.body.date; changed = true; }
-        }
-        if (changed) { persist(); render(); }
-        if (current && op.body.person_ids.includes(current.id) && !editing) loadHistory(current);
-        if (window.CCAfter) CCAfter.logged(op.body);
-      },
+      done(op) { noteLogged(op.body); },
       failed(op) { for (const id of op.body.person_ids) history.delete(id); stale = true; sync(true); },
     });
     CCOutbox.onChange(() => { renderOutbox(); });
     renderOutbox(); CCOutbox.flush();
+  }
+
+  /** Notion has a new entry that was not logged from a person's page: their history and last contact follow. */
+  function noteLogged(body) {
+    stale = true;
+    let changed = false;
+    for (const id of body.person_ids) {
+      history.delete(id);
+      const q = state.items[id];
+      if (q && body.date <= today() && body.date > (q.last_contact || '')) { q.last_contact = body.date; changed = true; }
+    }
+    if (changed) { persist(); render(); }
+    if (current && body.person_ids.includes(current.id) && !editing) loadHistory(current);
+    if (window.CCAfter) CCAfter.logged(body);
   }
 
   /**
@@ -670,6 +673,7 @@
 
   window.CCRecent = {
     entryChanged,
+    noteLogged,
     people: () => all(),
     get: (id) => state.items[id] || null,
     quickUpdate,

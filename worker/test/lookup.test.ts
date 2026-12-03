@@ -8,7 +8,9 @@ const redirect = (to: string, status = 302) => new Response(null, { status, head
 const page = (html: string, status = 200) => new Response(html, { status });
 
 describe('parseLookupRequest', () => {
-  it('accepts only LinkedIn and WhatsApp addresses', () => {
+  it('accepts only LinkedIn, WhatsApp and Telegram profile addresses', () => {
+    expect(parseLookupRequest({ url: 'https://t.me/ann_adams' })).toBeInstanceOf(URL);
+    for (const bad of ['https://t.me/', 'https://t.me/+34600111222', 'https://t.me/joinchat/abc', 'https://t.me/ann/12', 'https://t.me.evil.example/ann_adams']) expect(typeof parseLookupRequest({ url: bad })).toBe('string');
     expect(parseLookupRequest({ url: 'https://lnkd.in/dAbC123' })).toBeInstanceOf(URL);
     expect(parseLookupRequest({ url: 'https://www.linkedin.com/in/jane-doe' })).toBeInstanceOf(URL);
     expect(parseLookupRequest({ url: 'https://wa.me/qr/ABC' })).toBeInstanceOf(URL);
@@ -51,6 +53,10 @@ describe('lookup', () => {
   it('stops after a few redirects', async () => {
     const f = (async () => redirect('https://lnkd.in/again')) as typeof fetch;
     expect((await lookup(new URL('https://lnkd.in/x'), f)).status).toBe(310);
+  });
+  it('reads the name shown on a public Telegram page', async () => {
+    const f = (async () => page('<meta property="og:title" content="Ann Adams">')) as typeof fetch;
+    expect((await lookup(new URL('https://t.me/ann_adams'), f)).title).toBe('Ann Adams');
   });
   it('reports a blocked page without a title', async () => {
     const f = (async () => page('<html></html>', 403)) as typeof fetch;

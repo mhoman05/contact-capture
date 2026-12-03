@@ -50,6 +50,12 @@
     return f;
   }
 
+  /** A Telegram profile. With a plain username the service can try to read the name from its public page. */
+  function telegramResult(blank, address, username) {
+    const found = { label: 'a Telegram profile', fields: { ...blank, telegram: address }, hint: 'Telegram only shares the username. Type their name.' };
+    return /^[a-z][a-z0-9_]{3,31}$/i.test(username) ? { ...found, lookup: true, lookupUrl: 'https://t.me/' + username } : found;
+  }
+
   /** What a scanned code contains: { label, fields, hint } or null when it is not something to file. */
   function parse(raw) {
     const text = String(raw || '').trim();
@@ -59,7 +65,7 @@
     if (/^MECARD:/i.test(text)) return { label: 'a contact card', fields: fromMeCard(text), hint: '' };
     if (/^mailto:/i.test(text)) return { label: 'an email address', fields: { ...blank, email: text.replace(/^mailto:/i, '').split('?')[0] }, hint: 'Type the name.' };
     if (/^tel:/i.test(text)) return { label: 'a phone number', fields: { ...blank, phone: text.replace(/^tel:/i, '') }, hint: 'Type the name.' };
-    if (/^tg:\/\/resolve/i.test(text)) return { label: 'a Telegram profile', fields: { ...blank, telegram: text }, hint: 'Telegram only shares the username. Type their name.' };
+    if (/^tg:\/\/resolve/i.test(text)) return telegramResult(blank, text, text.match(/[?&]domain=([^&#]*)/i)?.[1] || '');
     if (/\s/.test(text)) return null; // plain text, not an address
     let u; try { u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : 'https://' + text); } catch { return null; }
     if (!/^https?:$/.test(u.protocol)) return null;
@@ -67,7 +73,7 @@
     const host = u.hostname.toLowerCase().replace(/^www\./, '');
     if (host === 't.me' || host === 'telegram.me') {
       if (/^\/(\+|joinchat)/i.test(u.pathname)) return { label: 'a Telegram group invite', fields: blank, hint: 'That is a group invite, not a person. Nothing to add.' , reject: true };
-      return { label: 'a Telegram profile', fields: { ...blank, telegram: u.href }, hint: 'Telegram only shares the username. Type their name.' };
+      return telegramResult(blank, u.href, u.pathname.replace(/^\/|\/$/g, ''));
     }
     if ((host === 'wa.me' || host === 'api.whatsapp.com') && /^\/qr\//i.test(u.pathname)) {
       // A WhatsApp profile code: an opaque link, it holds neither the number nor the name.
@@ -101,7 +107,15 @@
     return name && name.length <= 80 && !/^whatsapp\b/i.test(name) && !/[0-9@/:]/.test(name) ? name : '';
   }
 
-  /** Improves a parsed code with what the service found by following its short link: { url, title }. */
+  /** The display name on a public t.me page: "Ann Adams 🚀 | Acme" -> "Ann Adams"; '' when the page showed no name. */
+  function nameFromTelegram(title) {
+    const t = String(title || '').trim();
+    if (/^telegram(:| messenger| [-–—])/i.test(t)) return ''; // "Telegram: Contact @name": nothing is shown for it
+    const name = t.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f]/gu, '').split(/\s*[|@/•(\[]|\s+[-–—·]\s+/)[0].replace(/\s+/g, ' ').trim();
+    return name.length >= 2 && name.length <= 80 && /\p{L}/u.test(name) && !/:\/\/|www\./i.test(name) ? name : '';
+  }
+
+  /** Improves a parsed code with what the service read from the page behind it: { url, title }. */
   function applyLookup(r, d) {
     if (!r || !d) return r;
     const out = { ...r, fields: { ...r.fields } };
@@ -111,6 +125,10 @@
       if (slug) { out.fields.linkedin = 'https://www.linkedin.com/in/' + slug; if (!out.fields.name) { try { out.fields.name = nameFromSlug(slug); } catch { /* malformed */ } } }
       if (!out.fields.name) out.fields.name = nameFromTitle(d.title);
       out.hint = out.fields.name ? 'The name was read from LinkedIn. Check it.' : 'LinkedIn did not show the name. Type it; the profile link is saved so you can enrich it later.';
+    } else if (r.label === 'a Telegram profile') {
+      const n = nameFromTelegram(d.title);
+      if (n) { out.fields.name = n; out.hint = 'The name was read from Telegram. It may be a nickname: check it.'; }
+      else out.hint = 'Telegram did not show a name. Type it.';
     } else if (r.label === 'a WhatsApp profile') {
       const n = nameFromWhatsApp(d.title);
       if (n) { out.fields.name = n; out.hint = 'The name was read from WhatsApp. The code has no phone number: type it, or open the link in the note.'; }
@@ -201,5 +219,5 @@
     });
   }
 
-  window.CCScan = { parse, applyLookup, describe, saved, decodeImage, scanCamera, nameFromSlug, nameFromTitle, nameFromWhatsApp };
+  window.CCScan = { parse, applyLookup, describe, saved, decodeImage, scanCamera, nameFromSlug, nameFromTitle, nameFromWhatsApp, nameFromTelegram };
 })();

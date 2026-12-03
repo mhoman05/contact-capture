@@ -1,8 +1,9 @@
-// Scanned QR codes of LinkedIn and WhatsApp are often a short link (lnkd.in/…, wa.me/qr/…). The phone cannot follow those
-// itself (the sites do not allow it), so the service follows them and reports the address it ends up at and the page title.
-// Only a short fixed list of hosts is ever fetched.
+// Scanned QR codes of LinkedIn and WhatsApp are often a short link (lnkd.in/…, wa.me/qr/…), and a Telegram code holds only a
+// username. The phone cannot read those pages itself (the sites do not allow it), so the service does and reports the address
+// it ends up at and the page title, which may hold the person's name. Only a short fixed list of hosts is ever fetched.
 
-const HOSTS = new Set(['lnkd.in', 'linkedin.com', 'www.linkedin.com', 'wa.me', 'api.whatsapp.com', 'whatsapp.com', 'www.whatsapp.com']);
+const HOSTS = new Set(['lnkd.in', 'linkedin.com', 'www.linkedin.com', 'wa.me', 'api.whatsapp.com', 'whatsapp.com', 'www.whatsapp.com', 't.me']);
+const TELEGRAM_PROFILE = /^\/[a-z][a-z0-9_]{3,31}\/?$/i; // a public username, nothing else on t.me
 const MAX_HOPS = 4;
 const MAX_BODY = 200_000;
 
@@ -23,7 +24,7 @@ export function parseLookupRequest(body: unknown): URL | string {
     return 'That is not a web address.';
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'That is not a web address.';
-  if (!HOSTS.has(u.hostname.toLowerCase())) return 'Only LinkedIn and WhatsApp links are looked up.';
+  if (!HOSTS.has(u.hostname.toLowerCase()) || (u.hostname.toLowerCase() === 't.me' && !TELEGRAM_PROFILE.test(u.pathname))) return 'Only LinkedIn, WhatsApp and Telegram profile links are looked up.';
   return u;
 }
 

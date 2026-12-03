@@ -32,6 +32,7 @@ export interface FollowupRequest {
 const ID = /^[0-9a-z-]{6,40}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const REMOTE = ['Call', 'Online call', 'WhatsApp / Message', 'Email', 'LinkedIn', 'Meeting'];
+const WRITTEN = ['WhatsApp / Message', 'LinkedIn', 'Email'];
 
 export function parseFollowups(raw: unknown, fallbackToday: string): FollowupRequest | string {
   if (!raw || typeof raw !== 'object') return 'Body must be a JSON object.';
@@ -47,11 +48,13 @@ export function parseFollowups(raw: unknown, fallbackToday: string): FollowupReq
 
 /**
  * Does this contact count as following up an event that ended on `end`?
- * A message, email, call or meeting counts from the next day. "In person" (or no type) only from the third day, because
- * "I met them" is often written down a day or two late. An "Event" entry is the meeting itself and never counts.
+ * A message, email, call or meeting counts from the next day, and a message you sent already on the last day. "In person"
+ * (or no type) only from the third day, because "I met them" is often written down a day or two late. An "Event" entry is
+ * the meeting itself and never counts.
  */
 export function countsAsFollowup(c: Contact, end: string, today: string): boolean {
   if (!c.date || c.date > today || c.type === 'Event') return false;
+  if (c.date === end && c.direction === 'Outbound' && WRITTEN.includes(c.type)) return true;
   return c.date > (REMOTE.includes(c.type) ? end : addDays(end, 2));
 }
 
@@ -91,10 +94,9 @@ export async function eventFollowups(d: FollowupDeps, f: FollowupRequest): Promi
   const status: Record<string, FollowupStatus> = {};
   if (!end) return { start, end, status }; // without a date there is no "after"
 
-  const after = addDays(end, 1);
-  const interactions = await since(d.notion, d.interactionsDb, 'People', f.ids, after);
+  const interactions = await since(d.notion, d.interactionsDb, 'People', f.ids, end);
   // A Meetings database the app cannot see must not hide the interactions.
-  const meetings = d.meetingsDb ? await since(d.notion, d.meetingsDb, 'Attendees', f.ids, after).catch(() => []) : [];
+  const meetings = d.meetingsDb ? await since(d.notion, d.meetingsDb, 'Attendees', f.ids, addDays(end, 1)).catch(() => []) : [];
 
   const byPerson = new Map<string, Contact[]>(f.ids.map((id) => [bare(id), []]));
   const add = (page: NotionPage, prop: string, c: Omit<Contact, 'date'>) => {
