@@ -137,6 +137,7 @@ a{color:var(--accent)}
 .pick.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .pick input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--accent)}
 .pick b,.pick .muted{display:block}
+.person .said{font-size:13.5px;border-left:3px solid var(--accent);padding-left:8px;margin-top:4px}
 .pickbar{position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
 </style>
 </head>
@@ -364,7 +365,7 @@ a{color:var(--accent)}
         <button class="chip" type="button" data-f="dupes">Duplicates</button>
       </div>
       <div class="chips chipsrow" id="recCities" style="margin:0 0 10px"></div>
-      <input type="text" id="recFilter" placeholder="Search name, company, note, event…" autocomplete="off">
+      <input type="text" id="recFilter" placeholder="Search names, companies, topics…" autocomplete="off">
       <div class="row" id="recTools" style="margin-top:8px">
         <select id="recSort" aria-label="Sort"><option value="az">A–Z</option><option value="new">Newest first</option><option value="quiet">Longest since contact</option><option value="event">By event</option></select>
         <select id="recEvent" aria-label="Event"><option value="">Any event</option></select>

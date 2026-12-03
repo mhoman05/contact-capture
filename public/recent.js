@@ -123,7 +123,7 @@
       .filter((p) => !ui.event || p.events.includes(ui.event))
       .filter((p) => !ui.city || cityKey(p) === ui.city)
       .filter((p) => !ui.tier || (ui.tier === 'none' ? !p.tier : p.tier === ui.tier))
-      .filter((p) => !q || fold([p.name, p.company, p.role, p.email, p.phone, p.how, p.notes, p.events.join(' '), p.location, p.tier].join(' ')).includes(q));
+      .filter((p) => !q || fold([p.name, p.company, p.role, p.email, p.phone, p.how, p.notes, p.latest, p.events.join(' '), p.location, p.tier].join(' ')).includes(q));
     if (ui.filter === 'due') list.sort((a, b) => a.next_followup.localeCompare(b.next_followup));
     else if (ui.filter === 'quiet' || ui.sort === 'quiet') list.sort((a, b) => lastSeen(a).localeCompare(lastSeen(b)));
     else if (ui.sort === 'new') list.sort((a, b) => (b.created || '').localeCompare(a.created || ''));
@@ -170,6 +170,16 @@
     box.style.flexWrap = 'wrap'; box.style.alignItems = 'center';
   }
 
+  /** The line of "What's the latest" that holds what you searched for, when the name, company and role do not. */
+  function latestMatch(p) {
+    const q = fold($('recFilter').value.trim());
+    if (!q || fold([p.name, p.company, p.role].join(' ')).includes(q)) return '';
+    const line = String(p.latest || '').split('\n').map((x) => x.trim()).find((x) => fold(x).includes(q));
+    if (!line) return '';
+    const from = Math.max(0, fold(line).indexOf(q) - 50);
+    return (from ? '…' : '') + line.slice(from, from + 120) + (line.length > from + 120 ? '…' : '');
+  }
+
   function render() {
     const dupMode = ui.filter === 'dupes';
     $('recChips').querySelector('[data-f=dupes]').textContent = 'Duplicates' + (pairs ? ' (' + pairs.filter((p) => !dismissed.has(pairKey(p))).length + ')' : '');
@@ -213,6 +223,8 @@
       b.append(top);
       const sub = [p.company, p.role].filter(Boolean).join(' · ');
       if (sub) b.append(el('div', 'muted', sub));
+      const said = latestMatch(p);
+      if (said) b.append(el('div', 'said', said));
       const tags = el('div');
       if (p.tier) tags.append(el('span', 'tag', p.tier.split(' ')[0]));
       if (due(p)) tags.append(el('span', 'tag due', 'Follow up ' + (p.next_followup < today() ? 'overdue' : 'today')));
