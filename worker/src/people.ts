@@ -45,6 +45,7 @@ export interface PersonItem {
   meetings_count: string;
   needs_enrichment: string;
   review: string;
+  has_photo: boolean; // the Notion page has a picture as its icon
 }
 
 export interface PeopleDeps {
@@ -131,6 +132,7 @@ export function toPerson(page: NotionPage, companies: Map<string, string>, event
     meetings_count: computed(p['# Meetings']),
     needs_enrichment: computed(p['Needs Enrichment']),
     review: computed(p.Review),
+    has_photo: !!(page.icon && (page.icon.type === 'file' || page.icon.type === 'external')),
   };
 }
 
