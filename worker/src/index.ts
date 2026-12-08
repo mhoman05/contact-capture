@@ -1,3 +1,4 @@
+import { decodeImage, readPhoto, setIcon, validId } from './photos';
 import type { NotionPage } from './notion';
 import Anthropic from '@anthropic-ai/sdk';
 import { runCapture } from './capture';
@@ -255,6 +256,7 @@ async function handlePeople(req: Request, env: Env, url: URL): Promise<Response>
       return json({ history: await personHistory(deps, pid) }, 200);
     }
     if (url.pathname === '/people/duplicates') return json({ pairs: await findDuplicates(deps) }, 200);
+    if (url.pathname.startsWith('/people/photo')) return await handlePhoto(req, env, url, deps);
     const raw = await req.text();
     if (raw.length > 20_000) return json({ error: 'Request too large.' }, 413);
     let body: unknown;
@@ -288,6 +290,43 @@ async function handlePeople(req: Request, env: Env, url: URL): Promise<Response>
     console.error(err);
     return json({ error: 'Unexpected error.' }, 500);
   }
+}
+
+/** A person's photo (the icon of their Notion page): read it, set it from the camera, or copy a photo from the page body into the icon. */
+async function handlePhoto(req: Request, env: Env, url: URL, deps: { notion: NotionClient; peopleDb: string }): Promise<Response> {
+  const d = { notion: deps.notion, peopleDb: deps.peopleDb, token: env.NOTION_TOKEN };
+  if (url.pathname === '/people/photo') {
+    const id = url.searchParams.get('id');
+    if (!validId(id)) return json({ error: 'Send the id of the person.' }, 400);
+    const photo = await readPhoto(d, id);
+    if (photo === 'unknown') return json({ error: 'That person is not in your People database.' }, 404);
+    if (!photo) return json({ error: 'No photo.' }, 404);
+    return new Response(photo.bytes, { status: 200, headers: { 'Content-Type': photo.type, 'Cache-Control': 'private, max-age=3600', 'X-Photo-Source': photo.source } });
+  }
+  const raw = await req.text();
+  if (raw.length > 2_200_000) return json({ error: 'Request too large.' }, 413);
+  let body: Record<string, unknown>;
+  try {
+    body = (JSON.parse(raw) ?? {}) as Record<string, unknown>;
+  } catch {
+    return json({ error: 'Body is not valid JSON.' }, 400);
+  }
+  if (!validId(body.id)) return json({ error: 'Send the id of the person.' }, 400);
+  let result: 'set' | 'has_photo' | 'unknown' | 'no_photo';
+  if (url.pathname === '/people/photo/set') {
+    const img = decodeImage(body.image);
+    if (typeof img === 'string') return json({ error: img }, 400);
+    result = await setIcon(d, body.id, img.bytes, img.type);
+  } else if (url.pathname === '/people/photo/promote') {
+    const photo = await readPhoto(d, body.id);
+    if (photo === 'unknown') result = 'unknown';
+    else if (!photo) result = 'no_photo';
+    else if (photo.source === 'icon') result = 'has_photo';
+    else result = await setIcon(d, body.id, photo.bytes, photo.type);
+  } else return json({ error: 'Not found.' }, 404);
+  if (result === 'unknown') return json({ error: 'That person is not in your People database.' }, 404);
+  if (result === 'has_photo') return json({ error: 'This person already has a photo.', result }, 409);
+  return json({ result }, 200);
 }
 
 /** Log a meeting or interaction with people, from a person's screen. */
@@ -609,7 +648,7 @@ export default {
     // A contact card shared from "My QR": open to save the contact. Public, see vcard.ts.
     if (url.pathname === '/v') return req.method === 'GET' ? vcardResponse(url.searchParams.get('c'), url.searchParams.get('f') === '1') : json({ error: 'Use GET.' }, 405);
     // Everything else is a static file of the app.
-    const API: Record<string, string> = { '/capture': 'POST', '/me': 'GET', '/me/update': 'POST', '/events': 'GET', '/events/create': 'POST', '/events/followups': 'POST', '/people/update': 'POST', '/people/delete': 'POST', '/people/duplicates': 'GET', '/people/merge': 'POST', '/people/list': 'GET', '/people/history': 'GET', '/status': 'GET', '/tasks/list': 'GET', '/tasks/create': 'POST', '/tasks/update': 'POST', '/tasks/delete': 'POST', '/companies/list': 'GET', '/companies/history': 'GET', '/companies/create': 'POST', '/companies/update': 'POST', '/interactions/create': 'POST', '/interactions/entry': 'GET', '/interactions/update': 'POST', '/interactions/delete': 'POST', '/contacts/google': 'POST', '/scan/lookup': 'POST', '/export/interactions': 'GET', '/export/meetings': 'GET', '/meetings/upcoming': 'GET', '/meetings/notes': 'POST' };
+    const API: Record<string, string> = { '/capture': 'POST', '/me': 'GET', '/me/update': 'POST', '/events': 'GET', '/events/create': 'POST', '/events/followups': 'POST', '/people/update': 'POST', '/people/photo': 'GET', '/people/photo/set': 'POST', '/people/photo/promote': 'POST', '/people/delete': 'POST', '/people/duplicates': 'GET', '/people/merge': 'POST', '/people/list': 'GET', '/people/history': 'GET', '/status': 'GET', '/tasks/list': 'GET', '/tasks/create': 'POST', '/tasks/update': 'POST', '/tasks/delete': 'POST', '/companies/list': 'GET', '/companies/history': 'GET', '/companies/create': 'POST', '/companies/update': 'POST', '/interactions/create': 'POST', '/interactions/entry': 'GET', '/interactions/update': 'POST', '/interactions/delete': 'POST', '/contacts/google': 'POST', '/scan/lookup': 'POST', '/export/interactions': 'GET', '/export/meetings': 'GET', '/meetings/upcoming': 'GET', '/meetings/notes': 'POST' };
     const method = API[url.pathname];
     if (!method) {
       return env.ASSETS ? env.ASSETS.fetch(req) : json({ error: 'Not found.' }, 404);
@@ -765,4 +804,4 @@ export async function exportLibrary(notion: NotionClient, booksDb: string, ideas
     }
   }
   return counts;
-}
+    }
