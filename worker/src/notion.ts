@@ -1,6 +1,6 @@
 import { companyKey, fold, linkedInSlug, telegramHandle, nameTokens, phoneDigits, sameName, similarName, truncate } from './normalize';
 
-const NOTION_VERSION = '2022-06-28';
+export const NOTION_VERSION = '2022-06-28';
 
 export class NotionError extends Error {
   constructor(
@@ -21,6 +21,7 @@ export interface NotionPage {
   created_time?: string;
   last_edited_time?: string;
   archived?: boolean;
+  icon?: any;
 }
 
 export class NotionClient {
