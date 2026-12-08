@@ -645,6 +645,7 @@ a{color:var(--accent)}
 
     <div id="pv" style="display:contents">
       <section class="card">
+        <div id="pv-photo" style="display:flex;align-items:center;gap:12px;margin-bottom:8px"></div>
         <h2 id="pv-name" style="font-size:20px;margin:0"></h2>
         <div class="muted" id="pv-sub"></div>
         <div id="pv-tags" style="margin:6px 0"></div>
@@ -894,6 +895,7 @@ a{color:var(--accent)}
         };
         links.append(un);
       }
+      if (r.person_id && window.CCPhotos && (r.action === 'created' || r.action === 'updated')) links.append(CCPhotos.addButton({ id: r.person_id, name: r.name }, () => { if (window.CCRecent) CCRecent.invalidate(); }, 'chip'));
       box.append(links);
       if (r.details && window.CCMessage) {
         const make = () => CCMessage.panel({ details: r.details, event: r.event, whatsappLink: ready.whatsappLink, personId: r.person_id });
@@ -1064,6 +1066,7 @@ a{color:var(--accent)}
 <script src="outbox.js"></script>
 <script src="mic.js"></script>
 <script src="pick.js"></script>
+<script src="photos.js"></script>
 <script src="recent.js"></script>
 <script src="after.js"></script>
 <script src="entry.js"></script>
