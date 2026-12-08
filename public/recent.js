@@ -20,7 +20,7 @@
   const kvGet = async () => { try { const d = await idb(); return await new Promise((res) => { const q = d.transaction('kv').objectStore('kv').get('state'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch { return null; } };
   const kvSet = async (v) => { try { const d = await idb(); await new Promise((res) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, 'state'); t.oncomplete = res; t.onerror = res; }); } catch { /* storage unavailable: the list is then re-read each time */ } };
 
-  const FORMAT = 4; // bump when the people records gain a field: the phone's old copy is then read in full once
+  const FORMAT = 5; // bump when the people records gain a field: the phone's old copy is then read in full once
   let state = { items: {}, syncedAt: '', fullAt: '', v: FORMAT };
   let stale = true, syncing = false, loadedAt = 0, current = null, editing = false, pairs = null;
   const ui = { filter: 'all', sort: store.get('cc.p.sort', 'az'), tier: '', event: '', city: '' };
@@ -219,7 +219,8 @@
     for (const { p, head } of rows) {
       if (head) box.append(el('div', 'muted letter', head));
       const b = el('button', 'person'); b.type = 'button';
-      const top = el('div', 'ptop'); top.append(el('b', '', p.name), el('span', 'muted', ui.sort === 'new' ? 'added ' + ago(p.created) : ageText(p)));
+      const nm = el('span'); nm.style.cssText = 'display:flex;align-items:center;gap:10px;min-width:0'; nm.append(...(window.CCPhotos && p.has_photo ? [CCPhotos.avatar(p, 36)] : []), el('b', '', p.name));
+      const top = el('div', 'ptop'); top.append(nm, el('span', 'muted', ui.sort === 'new' ? 'added ' + ago(p.created) : ageText(p)));
       b.append(top);
       const sub = [p.company, p.role].filter(Boolean).join(' · ');
       if (sub) b.append(el('div', 'muted', sub));
@@ -250,7 +251,20 @@
     if (href) { const a = el('a', '', value); a.href = href; a.target = '_blank'; a.rel = 'noopener'; row.append(a); } else row.append(el('span', '', value));
     return row;
   }
+  function showPhoto(p) {
+    const box = $('pv-photo'); box.replaceChildren();
+    if (!window.CCPhotos) return;
+    const token = (showPhoto.n = (showPhoto.n || 0) + 1);
+    const av = CCPhotos.avatar(p, 72, { always: true, now: true });
+    box.append(av);
+    CCPhotos.ensureIcon(p).then((r) => {
+      if (token !== showPhoto.n) return;
+      if (!r) box.append(CCPhotos.addButton(p, (got) => { if (got && token === showPhoto.n) showPhoto(p); persist(); render(); }));
+      else persist();
+    });
+  }
   function showView(p) {
+    showPhoto(p);
     $('pv-name').textContent = p.name;
     $('pv-sub').textContent = [p.company, p.role].filter(Boolean).join(' · ');
     const tags = $('pv-tags'); tags.replaceChildren();
