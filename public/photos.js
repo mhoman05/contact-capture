@@ -54,27 +54,35 @@
     return data;
   }
 
-  /** A "📷 Add photo" button: opens the camera and saves the picture as the person's Notion icon. */
+  /** "📷 Take photo" and "🖼 From gallery" buttons: the picture is saved as the person's Notion icon (never over an existing photo). */
   function addButton(p, done, cls) {
     const wrap = el('span'); wrap.style.cssText = 'display:inline-flex;flex-direction:column;gap:4px';
-    const b = el('button', cls || 'chip', '📷 Add photo'); b.type = 'button';
-    const input = el('input'); input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment'); input.hidden = true;
+    const row = el('span'); row.style.cssText = 'display:inline-flex;gap:8px;flex-wrap:wrap';
     const msg = el('span', 'muted'); msg.style.fontSize = '13px';
-    b.onclick = () => input.click();
-    input.onchange = async () => {
-      const f = input.files && input.files[0]; input.value = '';
-      if (!f) return;
-      b.disabled = true; b.textContent = 'Saving photo…'; msg.textContent = '';
-      try {
-        await post('/people/photo/set', { id: p.id, image: await shrink(f) });
-        cache.delete(p.id); p.has_photo = true;
-        b.textContent = 'Photo saved ✓';
-        if (done) done(await load(p.id, true));
-      } catch (e) {
-        b.disabled = false; b.textContent = '📷 Add photo'; msg.textContent = 'Not saved: ' + e.message;
-      }
+    const buttons = [];
+    const make = (label, camera) => {
+      const b = el('button', cls || 'chip', label); b.type = 'button';
+      const input = el('input'); input.type = 'file'; input.accept = 'image/*'; input.hidden = true;
+      if (camera) input.setAttribute('capture', 'environment');
+      b.onclick = () => input.click();
+      input.onchange = async () => {
+        const f = input.files && input.files[0]; input.value = '';
+        if (!f) return;
+        buttons.forEach((x) => { x.disabled = true; }); b.textContent = 'Saving photo…'; msg.textContent = '';
+        try {
+          await post('/people/photo/set', { id: p.id, image: await shrink(f) });
+          cache.delete(p.id); p.has_photo = true;
+          b.textContent = 'Photo saved ✓';
+          if (done) done(await load(p.id, true));
+        } catch (e) {
+          buttons.forEach((x) => { x.disabled = false; }); b.textContent = label; msg.textContent = 'Not saved: ' + e.message;
+        }
+      };
+      buttons.push(b); row.append(b, input);
     };
-    wrap.append(b, input, msg);
+    make('📷 Take photo', true);
+    make('🖼 From gallery', false);
+    wrap.append(row, msg);
     return wrap;
   }
 
