@@ -105,6 +105,7 @@ export function parseRequest(raw: unknown, fallbackToday: string): CaptureReques
   }
   const text = typeof o.text === 'string' ? o.text.trim().slice(0, 8000) : '';
   const followUp = typeof o.follow_up_days === 'number' && Number.isInteger(o.follow_up_days) && o.follow_up_days > 0 && o.follow_up_days <= 90 ? o.follow_up_days : 0;
+  const space = o.space === 'Work' || o.space === 'Personal' || o.space === 'Both' ? o.space : undefined;
   const eventId = typeof o.event_id === 'string' && o.event_id ? o.event_id : undefined;
   if (eventId && !/^[0-9a-z-]{6,40}$/i.test(eventId)) return 'event_id is not valid.';
   const manual = parseManual(o.contact);
@@ -115,7 +116,7 @@ export function parseRequest(raw: unknown, fallbackToday: string): CaptureReques
   // A meeting is only ever logged for photos or a typed contact (someone you are meeting), and only when asked for.
   // Text (an email signature) is never a meeting.
   const log_meeting = (images.length > 0 || !!manual) && o.log_meeting === true;
-  return { images, text, note, today, log_meeting, ...(manual ? { manual } : {}), ...(eventId ? { event_id: eventId } : {}), ...(followUp ? { follow_up_days: followUp } : {}) };
+  return { images, text, note, today, log_meeting, ...(manual ? { manual } : {}), ...(eventId ? { event_id: eventId } : {}), ...(space ? { space } : {}), ...(followUp ? { follow_up_days: followUp } : {}) };
 }
 
 /** The details you may share about yourself (Notion database "My sharing details"). */

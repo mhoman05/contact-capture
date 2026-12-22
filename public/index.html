@@ -281,6 +281,8 @@ a{color:var(--accent)}
       <input type="text" id="note" autocomplete="off" placeholder="Wants an intro to their CTO, follow up on pricing…">
     </div>
 
+    <label for="capSpace">Add as</label>
+    <select id="capSpace"><option value="Work">Work contact</option><option value="Personal">Personal contact</option><option value="Both">Both work and personal</option></select>
     <label class="check" id="meetWrap"><input type="checkbox" id="meet"><span>I met them in person: log a meeting today<br><span class="muted">Tick when you met them today. Leave unticked for contacts you add later, in bulk, or from an email. Counts as contact in your follow-up cadence.</span></span></label>
 
     <button class="primary" id="send" style="margin-top:16px" disabled>Add to CRM</button>
@@ -382,6 +384,7 @@ a{color:var(--accent)}
       <div class="row" id="recTools" style="margin-top:8px">
         <select id="recSort" aria-label="Sort"><option value="az">A–Z</option><option value="new">Newest first</option><option value="quiet">Longest since contact</option><option value="event">By event</option></select>
         <select id="recEvent" aria-label="Event"><option value="">Any event</option></select>
+        <select id="recSpace" aria-label="Work or personal"><option value="">Work + personal</option><option value="Work">Work</option><option value="Personal">Personal</option></select>
         <select id="recTier" aria-label="Tier"><option value="">Any tier</option><option value="A - Key">Tier A</option><option value="B - Important">Tier B</option><option value="C - Network">Tier C</option><option value="none">No tier</option></select>
       </div>
       <button id="recAfter" type="button" class="hidden" style="width:100%;margin-top:8px">📋 After-event checklist</button>
@@ -685,6 +688,8 @@ a{color:var(--accent)}
         <label for="p-linkedin">LinkedIn link</label><input type="text" id="p-linkedin" inputmode="url" autocomplete="off">
         <label for="p-telegram">Telegram</label><input type="text" id="p-telegram" autocomplete="off">
         <label for="p-location">Location</label><input type="text" id="p-location" autocomplete="off">
+        <label for="p-space">Space</label>
+        <select id="p-space"><option value="">Work (not set)</option><option value="Work">Work</option><option value="Personal">Personal</option><option value="Both">Both</option></select>
         <label for="p-tier">Tier (how often to stay in touch)</label>
         <select id="p-tier"><option value="">No tier</option><option value="A - Key">A - Key (every 30 days)</option><option value="B - Important">B - Important (every 90 days)</option><option value="C - Network">C - Network (every 180 days)</option></select>
       </section>
@@ -810,6 +815,8 @@ a{color:var(--accent)}
   // The event is remembered by events.js; notes are per person and start empty every time.
   $('meet').checked = store.get('cc.meet') === '1';
   $('meet').onchange = () => store.set('cc.meet', $('meet').checked ? '1' : '0');
+  $('capSpace').value = store.get('cc.space', 'Work');
+  $('capSpace').onchange = () => store.set('cc.space', $('capSpace').value);
   // Show or copy the access token, e.g. to paste it into My Day or Racket Rankings for the shared backup.
   $('tokShow').onclick = () => { const f = $('wtok'), show = f.type === 'password'; f.type = show ? 'text' : 'password'; $('tokShow').textContent = show ? '🙈 Hide' : '👁 Show'; };
   $('tokCopy').onclick = async () => {
@@ -1011,7 +1018,7 @@ a{color:var(--accent)}
     try {
       const images = [];
       for (const im of state.images) images.push({ media_type: 'image/jpeg', data: await toJpegBase64(im.blob), note: (im.note || '').trim() });
-      body = { images, text: $('text').value.trim(), note, today: localDate(), event_id: window.CCEvent ? window.CCEvent.current() : null, follow_up_days: Math.max(0, Math.min(90, parseInt(store.get('cc.fu', '7'), 10) || 0)), contact: manualContact(), log_meeting: (state.images.length > 0 || !!manualContact()) && $('meet').checked };
+      body = { images, text: $('text').value.trim(), note, today: localDate(), event_id: window.CCEvent ? window.CCEvent.current() : null, space: $('capSpace').value, follow_up_days: Math.max(0, Math.min(90, parseInt(store.get('cc.fu', '7'), 10) || 0)), contact: manualContact(), log_meeting: (state.images.length > 0 || !!manualContact()) && $('meet').checked };
       let res = null, data = {}, problem = '';
       try {
         const c = new AbortController(); const timer = setTimeout(() => c.abort(), 120000);

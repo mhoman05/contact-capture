@@ -54,6 +54,7 @@ export async function runCapture(deps: CaptureDeps, req: CaptureRequest): Promis
         company,
         note,
         event: deps.event ?? null,
+        space: req.space ?? null,
         follow_up: req.follow_up_days ? addDays(req.today, req.follow_up_days) : null,
         today: req.today,
         source,

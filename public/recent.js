@@ -23,7 +23,7 @@
   const FORMAT = 4; // bump when the people records gain a field: the phone's old copy is then read in full once
   let state = { items: {}, syncedAt: '', fullAt: '', v: FORMAT };
   let stale = true, syncing = false, loadedAt = 0, current = null, editing = false, pairs = null;
-  const ui = { filter: 'all', sort: store.get('cc.p.sort', 'az'), tier: '', event: '', city: '' };
+  const ui = { filter: 'all', sort: store.get('cc.p.sort', 'az'), tier: '', space: store.get('cc.p.space', ''), event: '', city: '' };
   const all = () => Object.values(state.items);
   const dismissed = (() => { try { return new Set(JSON.parse(store.get('cc.dupe.no', '[]'))); } catch { return new Set(); } })();
   const pairKey = (p) => [p.a.id, p.b.id].sort().join('|');
@@ -83,7 +83,7 @@
     return data;
   }
   const LISTS = ['events', 'event_dates', 'contact_type', 'previous_companies', 'can_introduce_companies', 'potential_intro_ids', 'introduced_by_ids', 'introduced_ids', 'can_introduce_ids'];
-  const norm = (p) => { const q = { ...p, tier: p.tier || '', notes: p.notes || '', last_contact: p.last_contact || '' }; for (const k of LISTS) q[k] = p[k] || []; return q; };
+  const norm = (p) => { const q = { ...p, tier: p.tier || '', space: p.space || '', notes: p.notes || '', last_contact: p.last_contact || '' }; for (const k of LISTS) q[k] = p[k] || []; return q; };
   const persist = () => kvSet(state);
 
   // ---- syncing ---------------------------------------------------------------------
@@ -122,6 +122,7 @@
     let list = all().filter((p) => (ui.filter === 'review' ? p.needs_review : ui.filter === 'due' ? due(p) : ui.filter === 'quiet' ? lastSeen(p) < quietBefore : true))
       .filter((p) => !ui.event || p.events.includes(ui.event))
       .filter((p) => !ui.city || cityKey(p) === ui.city)
+      .filter((p) => !ui.space || (ui.space === 'Personal' ? p.space === 'Personal' || p.space === 'Both' : p.space !== 'Personal')) // empty counts as Work, Both shows on both sides
       .filter((p) => !ui.tier || (ui.tier === 'none' ? !p.tier : p.tier === ui.tier))
       .filter((p) => !q || fold([p.name, p.company, p.role, p.email, p.phone, p.how, p.notes, p.latest, p.events.join(' '), p.location, p.tier].join(' ')).includes(q));
     if (ui.filter === 'due') list.sort((a, b) => a.next_followup.localeCompare(b.next_followup));
@@ -186,7 +187,7 @@
     document.querySelectorAll('#recChips button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === ui.filter)));
     for (const id of ['recList', 'recFilter', 'recTools', 'recCount']) $(id).classList.toggle('hidden', dupMode);
     $('dupList').classList.toggle('hidden', !dupMode);
-    $('recSort').value = ui.sort; $('recTier').value = ui.tier; fillEventSelect();
+    $('recSort').value = ui.sort; $('recTier').value = ui.tier; $('recSpace').value = ui.space; fillEventSelect();
     $('recAfter').classList.toggle('hidden', dupMode || !all().some((p) => p.events.length));
     if (window.CCAfter) CCAfter.refreshView();
     const quiet = all().filter((p) => lastSeen(p) < plusDays(-90)).length;
@@ -226,6 +227,7 @@
       const said = latestMatch(p);
       if (said) b.append(el('div', 'said', said));
       const tags = el('div');
+      if (p.space === 'Personal' || p.space === 'Both') tags.append(el('span', 'tag', p.space));
       if (p.tier) tags.append(el('span', 'tag', p.tier.split(' ')[0]));
       if (due(p)) tags.append(el('span', 'tag due', 'Follow up ' + (p.next_followup < today() ? 'overdue' : 'today')));
       else if (p.next_followup) tags.append(el('span', 'tag', 'Follow up ' + p.next_followup));
@@ -298,7 +300,7 @@
       body.append(row);
     };
     const day = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-    add('Tier', p.tier); add('Contact type', p.contact_type);
+    add('Space', p.space || 'Work (not set)'); add('Tier', p.tier); add('Contact type', p.contact_type);
     add('Follow-up status', p.follow_up_status); add('Next contact due', day(p.next_contact_due)); add('Cadence (days)', p.cadence); add('Last enriched', day(p.last_enriched));
     add('Target status', p.target_status); add('Target priority', p.target_priority); add('Why they matter', p.why); add('Potential intro', names(p.potential_intro_ids));
     add('Introduced by', names(p.introduced_by_ids)); add('Introduced', names(p.introduced_ids)); add('Can introduce', names(p.can_introduce_ids)); add('Can introduce (companies)', p.can_introduce_companies);
@@ -468,7 +470,7 @@
   function openSheet(p, edit) {
     current = p; setEditing(!!edit);
     for (const k of FIELDS) $(pid(k)).value = p[k] || '';
-    $('p-note').value = ''; $('p-follow').value = p.next_followup || ''; $('p-review').checked = !!p.needs_review; $('p-tier').value = p.tier || '';
+    $('p-note').value = ''; $('p-follow').value = p.next_followup || ''; $('p-review').checked = !!p.needs_review; $('p-tier').value = p.tier || ''; $('p-space').value = p.space || '';
     $('p-msg').textContent = ''; $('p-msg').classList.remove('bad'); $('p-vmsg').textContent = '';
     showView(p);
     $('personSheet').classList.remove('hidden'); $('personSheet').scrollTop = 0;
@@ -482,7 +484,7 @@
   // What a saved edit looks like on the phone before Notion has confirmed it (the service's answer replaces it later).
   function applyPatch(p, patch) {
     const q = { ...p, _pending: true };
-    for (const k of [...FIELDS, 'tier', 'needs_review', 'next_followup']) if (k in patch) q[k] = patch[k];
+    for (const k of [...FIELDS, 'tier', 'space', 'needs_review', 'next_followup']) if (k in patch) q[k] = patch[k];
     if (patch.note) { const line = (patch.today || today()) + ': ' + patch.note; q.notes = p.notes ? p.notes + '\n' + line : line; }
     return q;
   }
@@ -514,6 +516,7 @@
     for (const k of FIELDS) { const v = $(pid(k)).value.trim(); if (v !== (current[k] || '')) body[k] = v; }
     const note = $('p-note').value.trim(); if (note) body.note = note;
     if ($('p-tier').value !== (current.tier || '')) body.tier = $('p-tier').value;
+    if ($('p-space').value !== (current.space || '')) body.space = $('p-space').value;
     if ($('p-review').checked !== !!current.needs_review) body.needs_review = $('p-review').checked;
     if (!('next_followup' in body) && $('p-follow').value !== (current.next_followup || '')) body.next_followup = $('p-follow').value;
     if (Object.keys(body).length <= 2) { $('p-msg').textContent = 'Nothing changed.'; return; }
@@ -601,6 +604,7 @@
   document.querySelectorAll('#recChips button').forEach((b) => { b.onclick = () => { ui.filter = b.dataset.f; if (ui.filter === 'dupes') pairs = null; render(); }; });
   $('recFilter').oninput = () => { render(); };
   $('recSort').onchange = () => { ui.sort = $('recSort').value; store.set('cc.p.sort', ui.sort); render(); };
+  $('recSpace').onchange = () => { ui.space = $('recSpace').value; store.set('cc.p.space', ui.space); render(); };
   $('recTier').onchange = () => { ui.tier = $('recTier').value; render(); };
   $('recEvent').onchange = () => { ui.event = $('recEvent').value; render(); };
   $('recReload').onclick = () => sync(true);
