@@ -132,6 +132,7 @@ a{color:var(--accent)}
 .afp .ptop b{cursor:pointer;overflow-wrap:anywhere}
 .afp .ptop .tag{white-space:nowrap}
 .tag.ok{color:var(--ok);font-weight:600}
+.tag.sp-work{background:rgba(59,130,246,.18)}.tag.sp-personal{background:rgba(34,197,94,.2)}.tag.sp-both{background:rgba(168,85,247,.2)}
 .afsaid{font-size:14px;margin:6px 0 8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .afacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .afacts>*{min-height:38px;padding:6px 11px;font-size:13px;text-decoration:none}
@@ -372,19 +373,17 @@ a{color:var(--accent)}
     <section class="card" id="peopleBox">
       <div id="recOutbox" class="warn hidden" style="margin:0 0 10px"><span id="recOutboxText"></span> <button class="chip" id="recOutboxSend" type="button">Send now</button></div>
       <div id="recNote" class="warn hidden" style="margin:0 0 10px"><span id="recNoteText"></span> <button class="chip" id="recNoteOk" type="button">OK</button></div>
-      <div class="chips chipsrow" id="recChips" style="margin:0 0 10px">
-        <button class="chip" type="button" data-f="all" aria-pressed="true">All</button>
-        <button class="chip" type="button" data-f="review">To review</button>
-        <button class="chip" type="button" data-f="due">Follow up</button>
-        <button class="chip" type="button" data-f="quiet">Quiet 90+ days</button>
-        <button class="chip" type="button" data-f="dupes">Duplicates</button>
+      <div class="chips chipsrow" id="recChips" style="margin:0 0 10px;align-items:center">
+        <button class="chip" type="button" data-s="" aria-pressed="true">All</button>
+        <button class="chip" type="button" data-s="Work">Work</button>
+        <button class="chip" type="button" data-s="Personal">Personal</button>
+        <select id="recShow" aria-label="Show" style="margin-left:auto;width:auto"><option value="all">Everyone</option><option value="review">To review</option><option value="due">Follow up</option><option value="quiet">Quiet 90+ days</option><option value="dupes">Duplicates</option></select>
       </div>
       <div class="chips chipsrow" id="recCities" style="margin:0 0 10px"></div>
       <input type="text" id="recFilter" placeholder="Search names, companies, topics…" autocomplete="off">
       <div class="row" id="recTools" style="margin-top:8px">
         <select id="recSort" aria-label="Sort"><option value="az">A–Z</option><option value="new">Newest first</option><option value="quiet">Longest since contact</option><option value="event">By event</option></select>
         <select id="recEvent" aria-label="Event"><option value="">Any event</option></select>
-        <select id="recSpace" aria-label="Work or personal"><option value="">Work + personal</option><option value="Work">Work</option><option value="Personal">Personal</option></select>
         <select id="recTier" aria-label="Tier"><option value="">Any tier</option><option value="A - Key">Tier A</option><option value="B - Important">Tier B</option><option value="C - Network">Tier C</option><option value="none">No tier</option></select>
       </div>
       <button id="recAfter" type="button" class="hidden" style="width:100%;margin-top:8px">📋 After-event checklist</button>

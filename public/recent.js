@@ -20,7 +20,7 @@
   const kvGet = async () => { try { const d = await idb(); return await new Promise((res) => { const q = d.transaction('kv').objectStore('kv').get('state'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch { return null; } };
   const kvSet = async (v) => { try { const d = await idb(); await new Promise((res) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, 'state'); t.oncomplete = res; t.onerror = res; }); } catch { /* storage unavailable: the list is then re-read each time */ } };
 
-  const FORMAT = 4; // bump when the people records gain a field: the phone's old copy is then read in full once
+  const FORMAT = 5; // bump when the people records gain a field: the phone's old copy is then read in full once
   let state = { items: {}, syncedAt: '', fullAt: '', v: FORMAT };
   let stale = true, syncing = false, loadedAt = 0, current = null, editing = false, pairs = null;
   const ui = { filter: 'all', sort: store.get('cc.p.sort', 'az'), tier: '', space: store.get('cc.p.space', ''), event: '', city: '' };
@@ -183,17 +183,21 @@
 
   function render() {
     const dupMode = ui.filter === 'dupes';
-    $('recChips').querySelector('[data-f=dupes]').textContent = 'Duplicates' + (pairs ? ' (' + pairs.filter((p) => !dismissed.has(pairKey(p))).length + ')' : '');
-    document.querySelectorAll('#recChips button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === ui.filter)));
+    const opt = (v, text) => { $('recShow').querySelector('[value=' + v + ']').textContent = text; };
+    opt('dupes', 'Duplicates' + (pairs ? ' (' + pairs.filter((p) => !dismissed.has(pairKey(p))).length + ')' : ''));
+    const personal = all().filter((p) => p.space === 'Personal' || p.space === 'Both').length;
+    const chipText = { '': 'All ' + all().length, Work: 'Work ' + (all().length - all().filter((p) => p.space === 'Personal').length), Personal: 'Personal ' + personal };
+    document.querySelectorAll('#recChips button').forEach((b) => { b.textContent = chipText[b.dataset.s]; b.setAttribute('aria-pressed', String(b.dataset.s === ui.space)); });
+    $('recShow').value = ui.filter;
     for (const id of ['recList', 'recFilter', 'recTools', 'recCount']) $(id).classList.toggle('hidden', dupMode);
     $('dupList').classList.toggle('hidden', !dupMode);
-    $('recSort').value = ui.sort; $('recTier').value = ui.tier; $('recSpace').value = ui.space; fillEventSelect();
+    $('recSort').value = ui.sort; $('recTier').value = ui.tier; fillEventSelect();
     $('recAfter').classList.toggle('hidden', dupMode || !all().some((p) => p.events.length));
     if (window.CCAfter) CCAfter.refreshView();
     const quiet = all().filter((p) => lastSeen(p) < plusDays(-90)).length;
-    $('recChips').querySelector('[data-f=quiet]').textContent = 'Quiet 90+ days' + (quiet ? ' (' + quiet + ')' : '');
-    $('recChips').querySelector('[data-f=due]').textContent = 'Follow up' + (all().filter(due).length ? ' (' + all().filter(due).length + ')' : '');
-    $('recChips').querySelector('[data-f=review]').textContent = 'To review' + (all().some((p) => p.needs_review) ? ' (' + all().filter((p) => p.needs_review).length + ')' : '');
+    opt('quiet', 'Quiet 90+ days' + (quiet ? ' (' + quiet + ')' : ''));
+    opt('due', 'Follow up' + (all().filter(due).length ? ' (' + all().filter(due).length + ')' : ''));
+    opt('review', 'To review' + (all().some((p) => p.needs_review) ? ' (' + all().filter((p) => p.needs_review).length + ')' : ''));
     updateBadge(); renderOutbox();
     if (dupMode) { renderDupes(); return; }
 
@@ -227,7 +231,7 @@
       const said = latestMatch(p);
       if (said) b.append(el('div', 'said', said));
       const tags = el('div');
-      if (p.space === 'Personal' || p.space === 'Both') tags.append(el('span', 'tag', p.space));
+      { const sp = p.space || 'Work'; tags.append(el('span', 'tag sp-' + sp.toLowerCase(), sp)); }
       if (p.tier) tags.append(el('span', 'tag', p.tier.split(' ')[0]));
       if (due(p)) tags.append(el('span', 'tag due', 'Follow up ' + (p.next_followup < today() ? 'overdue' : 'today')));
       else if (p.next_followup) tags.append(el('span', 'tag', 'Follow up ' + p.next_followup));
@@ -256,6 +260,7 @@
     $('pv-name').textContent = p.name;
     $('pv-sub').textContent = [p.company, p.role].filter(Boolean).join(' · ');
     const tags = $('pv-tags'); tags.replaceChildren();
+    { const sp = p.space || 'Work'; tags.append(el('span', 'tag sp-' + sp.toLowerCase(), sp)); }
     if (p.tier) tags.append(el('span', 'tag', p.tier));
     for (const t of p.contact_type) tags.append(el('span', 'tag', t));
     if (due(p)) tags.append(el('span', 'tag due', 'Follow up ' + (p.next_followup < today() ? 'overdue' : 'today')));
@@ -601,10 +606,10 @@
   }
 
   // ---- controls ------------------------------------------------------------------------
-  document.querySelectorAll('#recChips button').forEach((b) => { b.onclick = () => { ui.filter = b.dataset.f; if (ui.filter === 'dupes') pairs = null; render(); }; });
+  document.querySelectorAll('#recChips button').forEach((b) => { b.onclick = () => { ui.space = b.dataset.s; store.set('cc.p.space', ui.space); render(); }; });
+  $('recShow').onchange = () => { ui.filter = $('recShow').value; if (ui.filter === 'dupes') pairs = null; render(); };
   $('recFilter').oninput = () => { render(); };
   $('recSort').onchange = () => { ui.sort = $('recSort').value; store.set('cc.p.sort', ui.sort); render(); };
-  $('recSpace').onchange = () => { ui.space = $('recSpace').value; store.set('cc.p.space', ui.space); render(); };
   $('recTier').onchange = () => { ui.tier = $('recTier').value; render(); };
   $('recEvent').onchange = () => { ui.event = $('recEvent').value; render(); };
   $('recReload').onclick = () => sync(true);
