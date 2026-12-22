@@ -132,6 +132,7 @@ a{color:var(--accent)}
 .afp .ptop b{cursor:pointer;overflow-wrap:anywhere}
 .afp .ptop .tag{white-space:nowrap}
 .tag.ok{color:var(--ok);font-weight:600}
+.tag.sp-work{background:rgba(59,130,246,.18)}.tag.sp-personal{background:rgba(34,197,94,.2)}.tag.sp-both{background:rgba(168,85,247,.2)}
 .afsaid{font-size:14px;margin:6px 0 8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .afacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .afacts>*{min-height:38px;padding:6px 11px;font-size:13px;text-decoration:none}
@@ -281,6 +282,8 @@ a{color:var(--accent)}
       <input type="text" id="note" autocomplete="off" placeholder="Wants an intro to their CTO, follow up on pricing…">
     </div>
 
+    <label for="capSpace">Add as</label>
+    <select id="capSpace"><option value="Work">Work contact</option><option value="Personal">Personal contact</option><option value="Both">Both work and personal</option></select>
     <label class="check" id="meetWrap"><input type="checkbox" id="meet"><span>I met them in person: log a meeting today<br><span class="muted">Tick when you met them today. Leave unticked for contacts you add later, in bulk, or from an email. Counts as contact in your follow-up cadence.</span></span></label>
 
     <button class="primary" id="send" style="margin-top:16px" disabled>Add to CRM</button>
@@ -370,12 +373,11 @@ a{color:var(--accent)}
     <section class="card" id="peopleBox">
       <div id="recOutbox" class="warn hidden" style="margin:0 0 10px"><span id="recOutboxText"></span> <button class="chip" id="recOutboxSend" type="button">Send now</button></div>
       <div id="recNote" class="warn hidden" style="margin:0 0 10px"><span id="recNoteText"></span> <button class="chip" id="recNoteOk" type="button">OK</button></div>
-      <div class="chips chipsrow" id="recChips" style="margin:0 0 10px">
-        <button class="chip" type="button" data-f="all" aria-pressed="true">All</button>
-        <button class="chip" type="button" data-f="review">To review</button>
-        <button class="chip" type="button" data-f="due">Follow up</button>
-        <button class="chip" type="button" data-f="quiet">Quiet 90+ days</button>
-        <button class="chip" type="button" data-f="dupes">Duplicates</button>
+      <div class="chips chipsrow" id="recChips" style="margin:0 0 10px;align-items:center">
+        <button class="chip" type="button" data-s="" aria-pressed="true">All</button>
+        <button class="chip" type="button" data-s="Work">Work</button>
+        <button class="chip" type="button" data-s="Personal">Personal</button>
+        <select id="recShow" aria-label="Show" style="margin-left:auto;width:auto"><option value="all">Everyone</option><option value="review">To review</option><option value="due">Follow up</option><option value="quiet">Quiet 90+ days</option><option value="dupes">Duplicates</option></select>
       </div>
       <div class="chips chipsrow" id="recCities" style="margin:0 0 10px"></div>
       <input type="text" id="recFilter" placeholder="Search names, companies, topics…" autocomplete="off">
@@ -686,6 +688,8 @@ a{color:var(--accent)}
         <label for="p-linkedin">LinkedIn link</label><input type="text" id="p-linkedin" inputmode="url" autocomplete="off">
         <label for="p-telegram">Telegram</label><input type="text" id="p-telegram" autocomplete="off">
         <label for="p-location">Location</label><input type="text" id="p-location" autocomplete="off">
+        <label for="p-space">Space</label>
+        <select id="p-space"><option value="">Work (not set)</option><option value="Work">Work</option><option value="Personal">Personal</option><option value="Both">Both</option></select>
         <label for="p-tier">Tier (how often to stay in touch)</label>
         <select id="p-tier"><option value="">No tier</option><option value="A - Key">A - Key (every 30 days)</option><option value="B - Important">B - Important (every 90 days)</option><option value="C - Network">C - Network (every 180 days)</option></select>
       </section>
@@ -811,6 +815,8 @@ a{color:var(--accent)}
   // The event is remembered by events.js; notes are per person and start empty every time.
   $('meet').checked = store.get('cc.meet') === '1';
   $('meet').onchange = () => store.set('cc.meet', $('meet').checked ? '1' : '0');
+  $('capSpace').value = store.get('cc.space', 'Work');
+  $('capSpace').onchange = () => store.set('cc.space', $('capSpace').value);
   // Show or copy the access token, e.g. to paste it into My Day or Racket Rankings for the shared backup.
   $('tokShow').onclick = () => { const f = $('wtok'), show = f.type === 'password'; f.type = show ? 'text' : 'password'; $('tokShow').textContent = show ? '🙈 Hide' : '👁 Show'; };
   $('tokCopy').onclick = async () => {
@@ -1013,7 +1019,7 @@ a{color:var(--accent)}
     try {
       const images = [];
       for (const im of state.images) images.push({ media_type: 'image/jpeg', data: await toJpegBase64(im.blob), note: (im.note || '').trim() });
-      body = { images, text: $('text').value.trim(), note, today: localDate(), event_id: window.CCEvent ? window.CCEvent.current() : null, follow_up_days: Math.max(0, Math.min(90, parseInt(store.get('cc.fu', '7'), 10) || 0)), contact: manualContact(), log_meeting: (state.images.length > 0 || !!manualContact()) && $('meet').checked };
+      body = { images, text: $('text').value.trim(), note, today: localDate(), event_id: window.CCEvent ? window.CCEvent.current() : null, space: $('capSpace').value, follow_up_days: Math.max(0, Math.min(90, parseInt(store.get('cc.fu', '7'), 10) || 0)), contact: manualContact(), log_meeting: (state.images.length > 0 || !!manualContact()) && $('meet').checked };
       let res = null, data = {}, problem = '';
       try {
         const c = new AbortController(); const timer = setTimeout(() => c.abort(), 120000);

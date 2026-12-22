@@ -235,6 +235,7 @@ export interface PersonInput {
   note: string; // the user's note about this person
   event?: { id: string; name: string } | null; // the event they were met at
   follow_up?: string | null; // Next Follow-up date for a new person (YYYY-MM-DD)
+  space?: string | null; // Work, Personal or Both: set on new people only, an existing person's Space is never touched
   today: string;
   source: string; // "business card", "email signature" ...
 }
@@ -270,6 +271,7 @@ export async function createPerson(notion: NotionClient, dbId: string, input: Pe
   const how = input.event ? `Met at ${input.event.name}` : input.note;
   if (how) set('How We Know Each Other', P.rich(how));
   if (input.follow_up) props['Next Follow-up'] = P.date(input.follow_up); // new people only: an existing date is never touched
+  if (input.space) props.Space = P.select(input.space);
   props['Needs review'] = P.checkbox(true); // shows up in the "To review (captured)" view until you untick it
   props.Notes = P.rich([`Added from ${input.source} on ${input.today}.`, input.note, input.notes].filter(Boolean).join(' '));
   const page = await notion.createPage(dbId, props);

@@ -18,6 +18,7 @@ export interface PersonItem {
   notes: string;
   events: string[];
   tier: string; // A - Key, B - Important, C - Network or ''
+  space: string; // Work, Personal, Both or '' (empty counts as Work, the same as in Notion)
   contact_type: string[];
   needs_review: boolean;
   next_followup: string; // YYYY-MM-DD or ''
@@ -58,6 +59,7 @@ export interface PeopleDeps {
 }
 
 export const TIERS = ['A - Key', 'B - Important', 'C - Network'];
+export const SPACES = ['Work', 'Personal', 'Both'];
 
 /** A YYYY-MM-DD from a date, formula or rollup value (whatever shape Notion hands over), or ''. */
 function dateValue(prop: any): string {
@@ -105,6 +107,7 @@ export function toPerson(page: NotionPage, companies: Map<string, string>, event
     notes: plain(p.Notes).trim(),
     events: (p.Events?.relation ?? []).map((r: any) => events.get(r.id)).filter(Boolean) as string[],
     tier: p.Tier?.select?.name ?? '',
+    space: p.Space?.select?.name ?? '',
     contact_type: (p['Contact Type']?.multi_select ?? []).map((o: any) => o.name as string),
     needs_review: !!p['Needs review']?.checkbox,
     next_followup: (p['Next Follow-up']?.date?.start ?? '').slice(0, 10),
@@ -158,6 +161,7 @@ export interface PersonPatch {
   needs_review?: boolean;
   next_followup?: string;
   tier?: string;
+  space?: string;
 }
 
 /** Validate an edit. Values that are given but unreadable are reported back instead of silently dropped; '' clears a field. */
@@ -197,6 +201,10 @@ export function parsePatch(raw: unknown): { id: string; patch: PersonPatch } | s
     if (o.tier === '' || TIERS.includes(o.tier)) patch.tier = o.tier;
     else bad.push('tier');
   }
+  if (typeof o.space === 'string') {
+    if (o.space === '' || SPACES.includes(o.space)) patch.space = o.space;
+    else bad.push('space');
+  }
   if (typeof o.needs_review === 'boolean') patch.needs_review = o.needs_review;
   if (typeof o.next_followup === 'string') {
     if (o.next_followup === '' || /^\d{4}-\d{2}-\d{2}$/.test(o.next_followup)) patch.next_followup = o.next_followup;
@@ -223,6 +231,7 @@ export async function updatePersonFields(d: PeopleDeps, id: string, patch: Perso
   if (patch.linkedin !== undefined) props.LinkedIn = { url: patch.linkedin || null };
   if (patch.telegram !== undefined) props.Telegram = { url: patch.telegram || null };
   if (patch.tier !== undefined) props.Tier = patch.tier ? P.select(patch.tier) : { select: null };
+  if (patch.space !== undefined) props.Space = patch.space ? P.select(patch.space) : { select: null };
   if (patch.needs_review !== undefined) props['Needs review'] = P.checkbox(patch.needs_review);
   if (patch.next_followup !== undefined) props['Next Follow-up'] = { date: patch.next_followup ? { start: patch.next_followup } : null };
   if (patch.company !== undefined) {

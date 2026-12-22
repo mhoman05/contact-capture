@@ -57,6 +57,7 @@ export interface CaptureRequest {
   log_meeting: boolean; // also add an "In person" interaction dated today (photos and typed contacts only)
   manual?: ManualContact;
   event_id?: string; // the Notion Events page the people were met at
+  space?: 'Work' | 'Personal' | 'Both'; // Space for NEW people (absent: left empty, which counts as Work)
   follow_up_days?: number; // new people get a Next Follow-up date this many days ahead (0 or absent: none)
 }
 
